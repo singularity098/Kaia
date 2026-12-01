@@ -27,6 +27,11 @@ val keystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.
 val abis: List<String> = ((findProperty("kaiaAbis") as String?) ?: "arm64-v8a,armeabi-v7a,x86_64")
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
+// The architecture part of the APK's name: the ABI when one is built, else "universal".
+val apkArch: String = abis.singleOrNull()?.let {
+    mapOf("arm64-v8a" to "arm64", "armeabi-v7a" to "armv7").getOrDefault(it, it)
+} ?: "universal"
+
 android {
     namespace = "io.github.singularity098.kaia"
     compileSdk = 35
@@ -116,14 +121,14 @@ android {
     }
 }
 
-// Kaia-<version>.apk
+// Kaia-<version>-android-<architecture>.apk (packages are named <App>-<version>-<platform>-<architecture>)
 @Suppress("DEPRECATION")
 android.applicationVariants.all {
     val variant = this
     outputs.all {
         val suffix = if (variant.buildType.name == "release") "" else "-${variant.buildType.name}"
         (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
-            "Kaia-${variant.versionName}$suffix.apk"
+            "Kaia-${variant.versionName}-android-$apkArch$suffix.apk"
     }
 }
 

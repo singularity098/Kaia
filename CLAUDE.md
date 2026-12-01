@@ -108,7 +108,7 @@ cmake/PatchJuce.cmake       Kaia's fixes to JUCE sources (MP3 decoder, X11 curso
 packaging/install.sh        user/system install of the release archive (also `--from <build dir>`)
 build.sh                    one-command source build for users (`--deps`, `--install`)
 .github/workflows/build.yml CI: Linux (portable, ubuntu-22.04) + Windows + macOS, runs KaiaTests;
-                            android: signed Kaia-<version>.apk
+                            android: signed Kaia-<version>-android-universal.apk
 ```
 
 UI text: always use `uiFont (height, bold)`. It draws Jost 1.4x larger than the layout height (Jost
@@ -360,7 +360,7 @@ Plugin binaries (Linux, headless):
 ## Android
 
 `android/` is a Gradle project (AGP 8.9, Kotlin 2.1, Compose, minSdk 29, targetSdk 35). Packages are
-named `Kaia-<version>.apk` (version as for the desktop packages). Release signing comes from the repo
+named `Kaia-<version>-android-universal.apk` (`<App>-<version>-<platform>-<architecture>`; version as for the desktop packages; a build limited to one ABI with `-PkaiaAbis` names it instead, e.g. `-android-arm64`). Release signing comes from the repo
 secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; without them the debug key signs. Application id
 `io.github.singularity098.kaia` (don't change: updates need the same id and key).

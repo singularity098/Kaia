@@ -17,7 +17,7 @@ and `local.properties` with `sdk.dir=...` (or `ANDROID_HOME`).
 
 ```sh
 cd android
-./gradlew assembleRelease            # app/build/outputs/apk/release/Kaia-<version>.apk
+./gradlew assembleRelease            # app/build/outputs/apk/release/Kaia-<version>-android-universal.apk
 ./gradlew assembleRelease -PkaiaAbis=arm64-v8a -PkaiaJuceDir=/path/to/JUCE   # faster local builds
 ```
 

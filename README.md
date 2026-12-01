@@ -56,7 +56,7 @@ Open `Kaia Demo Kit.xpn` (included in the archive) to check that everything work
 
 ### Android
 
-Every push also builds `Kaia-<version>.apk` (Android 10 or newer; phones and tablets, arm64,
+Every push also builds `Kaia-<version>-android-universal.apk` (Android 10 or newer; phones and tablets, arm64,
 32-bit ARM and x86_64): download it from the same *Build* run's *Artifacts*, unzip it and install the
 APK (allow your browser or file manager to install apps). On first start Kaia asks for access to all
 files, so it can read your expansions and samples where they are; it never writes there.
