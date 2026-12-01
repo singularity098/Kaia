@@ -31,7 +31,7 @@ public:
 
     const juce::String getName() const override         { return "Kaia"; }
     bool acceptsMidi() const override                   { return true; }
-    bool producesMidi() const override                  { return false; }
+    bool producesMidi() const override                  { return true; }    // the Loop tab's MIDI out
     bool isMidiEffect() const override                  { return false; }
     double getTailLengthSeconds() const override        { return 0.0; }
 
@@ -104,6 +104,13 @@ public:
     void editLoop (const std::function<void (Loop&)>& edit);
     void setLoopPlaying (bool shouldPlay)               { engine.setLoopPlaying (shouldPlay); }
     bool isLoopPlaying() const noexcept                 { return engine.isLoopPlaying(); }
+    // The MIDI note that plays each pad (what the loop sends and exports; -1 = none)
+    std::vector<int> getPadOutputNotes() const          { return padOutputNotes (kit, &triggers); }
+    // Writes a pattern as a MIDI file into the config folder (midi/) for dragging into a DAW.
+    // Returns the file, or a non-existent one (error set) on failure.
+    juce::File writeLoopMidiFile (int pattern, juce::String& error);
+    // The tempo the loop plays at: the host's while synced to it, else its own
+    double getLoopBpm() const noexcept;
 
     // MIDI Learn: the next note-on from the host is assigned to the pad
     void startMidiLearn (int padIndex);

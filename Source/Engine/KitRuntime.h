@@ -64,6 +64,7 @@ struct KitRuntime
     std::array<std::vector<int>, 128> padsForNote;   // which pads respond to each program note (UI audition, simult targets)
     std::array<std::vector<int>, 128> padsForInput;  // which pads incoming MIDI notes play (after the trigger map)
     std::array<int, kMaxPads> padNote {};            // the program note a pad's voices carry (mute targets refer to it)
+    std::array<int, kMaxPads> outNote {};            // the MIDI note the loop sends for a pad (-1 = none)
 
     // A sound auditioned from the library, played on Main outside the kit
     PadRT preview;
@@ -90,6 +91,12 @@ struct PreviewSound
 std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* samples,
                                           const TriggerMap* triggers = nullptr, const PreviewSound* preview = nullptr,
                                           bool playLoops = true, int disabledRows = 0);
+
+// The MIDI note that plays each pad (kMaxPads entries, -1 = none): the note the Loop tab sends and
+// exports, so a recorded or dragged clip plays the same pads again. With a drum map, the note that
+// plays the fewest other pads (A04 gets 44, not the open hi-hat notes that play it too), learned
+// notes and the module's usual note first.
+std::vector<int> padOutputNotes (const Kit& kit, const TriggerMap* triggers);
 
 inline bool isRowDisabled (int disabledRows, int padIndex) noexcept
 {

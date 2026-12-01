@@ -193,6 +193,8 @@ void KaiaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     }
 
     engine.process (outs, numSamples, midi);
+    midi.clear();
+    engine.writeLoopMidi (midi);
 
     masterGain.setTargetValue ((float) dbToGain (masterParam->load()));
     if (masterGain.isSmoothing())
@@ -208,8 +210,6 @@ void KaiaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     {
         buffer.applyGain (masterGain.getTargetValue());
     }
-
-    midi.clear();
 }
 
 //==============================================================================
@@ -246,6 +246,48 @@ void KaiaProcessor::editLoop (const std::function<void (Loop&)>& edit)
     if (loop == before)
         return;
     applyLoop();
+}
+
+double KaiaProcessor::getLoopBpm() const noexcept
+{
+    return loop.syncToHost && engine.isTempoFromHost() ? (double) engine.getLoopTempo() : loop.bpm;
+}
+
+juce::File KaiaProcessor::writeLoopMidiFile (int pattern, juce::String& error)
+{
+    pattern = juce::jlimit (0, kLoopPatterns - 1, pattern);
+    auto dir = UserFiles::midiExportDirectory();
+    auto bpm = getLoopBpm();
+    auto bpmText = juce::String (bpm, std::abs (bpm - std::round (bpm)) < 0.05 ? 0 : 1);
+    auto file = dir.getChildFile ("Kaia pattern " + juce::String (pattern + 1) + " " + bpmText + " BPM.mid");
+    auto midiFile = makeLoopMidiFile (loop, pattern, getPadOutputNotes(), bpm);
+
+    if (! dir.createDirectory())
+    {
+        error = "Can't create " + dir.getFullPathName();
+        return {};
+    }
+    // Only the last few exports are kept
+    auto old = dir.findChildFiles (juce::File::findFiles, false, "*.mid");
+    std::sort (old.begin(), old.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getLastModificationTime() > b.getLastModificationTime(); });
+    for (int i = 16; i < old.size(); ++i)
+        if (UserFiles::isInsideConfigDirectory (old[i]))
+            old[i].deleteFile();
+
+    juce::FileOutputStream out (file);
+    if (! out.openedOk() || ! out.setPosition (0) || ! out.truncate().wasOk())
+    {
+        error = "Can't write " + file.getFullPathName();
+        return {};
+    }
+    if (! midiFile.writeTo (out, 0))
+    {
+        error = "Can't write the MIDI file";
+        return {};
+    }
+    out.flush();
+    return file;
 }
 
 void KaiaProcessor::applyLoop()

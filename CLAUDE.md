@@ -36,11 +36,14 @@ Source/
   Model/TriggerMap          e-drum modules (note -> DrumZone tables), fixed zone->pad layout,
                             editable note table + custom maps (drum-maps/*.kaiamap), learned notes;
                             resolve() = which pads each MIDI note plays
-  Model/Loop                the Loop tab's pattern: hits (tick, pad, velocity) at kLoopPpq = 48 per quarter,
-                            time signature, bars, grid (1/4..1/16, triplets), sync/BPM; XML for the state
+  Model/Loop                the Loop tab: 8 patterns (bars + hits (tick, pad, velocity) at kLoopPpq = 48 per
+                            quarter), shared time signature, grid (1/4..1/32, triplets), swing, sync/BPM,
+                            output (pads / MIDI); XML for the state; makeLoopMidiFile (SMF for dragging)
+  Model/LoopTemplates       template beats (kick/snare/closed hat as step strings), findDrumPads (by name,
+                            GM note, then A01-A03), applyLoopTemplate
   Model/UserFiles           config folder (XDG on Linux, KAIA_CONFIG_DIR override, legacy
                             ~/Kaia migration), SharedSettings (PropertiesFile), Presets, drum-maps/,
-                            Favourites (favourites.txt)
+                            Favourites (favourites.txt), midi/ (dragged-out Loop patterns, last 16 kept)
   Formats/
     ZipReader               own zip reader: stored + deflate, Zip64, detects encryption (never decrypts)
     SampleSource            audio decoding (JUCE formats + .SND), SampleIndex (find samples by name),
@@ -64,7 +67,8 @@ Source/
                             uiFont(), pad tint; see "Themes"), PadGrid (MPC layout,
                             pad 1 bottom-left, library drop target), PadEditor, ProgramBrowser, LibraryBrowser (TreeView,
                             audition, drag to pads; TileView: pack covers in 2-4 columns),
-                            LoopEditor (Loop tab: step grid of the shown bank, transport controls),
+                            LoopEditor (Loop tab: step grid of the shown bank + velocity lane of the selected
+                            pad, pattern buttons, templates, swing, "Drag MIDI" (external file drag + menu)),
                             FileBrowser (Files tab: plain folder tree over setting `filesFolder`,
                             filter over a background walk), SearchBox (text field + clear "x"),
                             KineticScroller (drag/fling/wheel scrolling on VBlank), SettingsPanel
@@ -180,9 +184,26 @@ braces on their own line).
   else its own clock, restarted by every Play) into up to 512 sample-accurate hits, merged with the
   MIDI input in time order. Hits call `triggerPad` directly (input note -1, so no MIDI note-off
   releases them); hits on the same step are one event (no choking each other); note-on pads get
-  `gateLeft` = one grid step, then release. Hits are stored in ticks, so grid changes keep them.
-  Instance state like the row switches: kept across kit loads, saved in `KaiaState` (`<Loop>`,
-  with `playing`; only a synced loop resumes playing on restore), not in presets.
+  `gateLeft` = one grid step, then release. Hits are stored in ticks, so grid changes keep them;
+  swing is applied in `LoopRuntime::build` (`Loop::swungTick`: pairs of 8ths/16ths warped inside
+  each bar, a pair cut by the bar line stays straight), so runtime hits have fractional ticks.
+  Patterns: the runtime holds all 8 and `current`; the audio thread plays `playingPattern` and
+  switches to `current` only at the end of the playing pattern (when starting: right away). Synced,
+  a pattern's position is `(host tick - patternOrigin) mod length`: the origin is the switch point,
+  reset to 0 (the host's bars) when starting or when the host jumps. `getPlayingPattern()` (-1 when
+  stopped) drives the UI's playhead (only on the shown pattern) and the blinking queued button.
+  MIDI out (`Loop::output`): `sendLoopNote` writes note-ons into a fixed array, with the pad's
+  `KitRuntime::outNote` (`padOutputNotes`: the note that plays the pad, preferring learned notes,
+  the module table's order and notes that play the fewest pads; the program note without a map),
+  channel 10; note-offs after one grid step (`midiNoteLeft`, carried across blocks), all of them at
+  once when the loop stops or the output changes; `processBlock` clears the host's MIDI buffer and
+  `writeLoopMidi()` adds them (the plugin now declares a MIDI output: `NEEDS_MIDI_OUTPUT`,
+  `producesMidi()`; LV2 port indices don't change). Dragged clips use the same notes
+  (`getPadOutputNotes()`, `writeLoopMidiFile()` into `midi/`, then
+  `performExternalDragDropOfFiles`).
+  Instance state like the row switches: kept across kit loads, saved in `KaiaState` (`<Loop>` with
+  `<Pattern index bars hits>` children and `playing`; only a synced loop resumes playing on restore;
+  the first version's `bars`/`hits` attributes on `<Loop>` load into pattern 1), not in presets.
 * Sample loops are only honoured when the shared setting `playLoops` is on (off by default);
   `buildRuntime (..., playLoops)` drops them otherwise.
 * `KaiaTests` overrides global `operator new` and fails if `process()` allocates — keep it passing.
@@ -344,8 +365,9 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
 * XPM drum programs saved by real MPC 2.x/3.x software haven't been tested yet (only synthetic
   files and an MPC 2.1 keygroup template). Envelope time curves and mute/simult targets are the
   least certain mappings.
-* Loop tab: no swing, no per-step velocity beyond the accent, no MIDI out of the pattern, one
-  pattern per instance. Synced playback was checked with synthetic host positions only.
+* Loop tab: no pattern chaining/song mode, no MIDI-triggered pattern switches, time signature and
+  swing shared by all patterns, MIDI out channel fixed at 10. Synced playback was checked with
+  synthetic host positions only; dragging MIDI into DAWs (X11 file drag) not yet tried in a host.
 * Not implemented: MPC insert effects, LFOs, pitch/filter envelopes, Q-links, warp,
   MPC2000XL decay-switch, per-program output routing, MIDI channel filter.
 * Windows/macOS builds are produced by CI but haven't been tried in a host.

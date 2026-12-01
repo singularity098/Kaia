@@ -101,6 +101,54 @@ namespace
     }
 }
 
+std::vector<int> padOutputNotes (const Kit& kit, const TriggerMap* triggers)
+{
+    std::vector<int> notes ((size_t) kMaxPads, -1);
+    bool useTriggerMap = triggers != nullptr && ! triggers->isDefault() && ! kit.isKeygroupProgram;
+    if (! useTriggerMap)
+    {
+        for (size_t i = 0; i < kit.pads.size() && i < (size_t) kMaxPads; ++i)
+        {
+            auto& pad = kit.pads[i];
+            auto note = pad.isKeygroup() ? (pad.noteLow <= pad.noteHigh ? juce::jlimit (pad.noteLow, pad.noteHigh, 60) : -1) : pad.note;
+            notes[i] = note >= 0 && note < 128 ? note : -1;
+        }
+        return notes;
+    }
+
+    // Candidates in order of preference: learned notes, the module's table (its usual note for a
+    // zone is listed first), the pad's own program note, then every note
+    auto table = triggers->resolve (kit);
+    std::vector<int> preferred;
+    for (auto& [note, pad] : triggers->learned)
+        preferred.push_back (note);
+    if (triggers->usesModule())
+        for (auto& [note, zone] : triggers->notes)
+            preferred.push_back (note);
+
+    for (int pad = 0; pad < juce::jmin ((int) kit.pads.size(), kMaxPads); ++pad)
+    {
+        size_t best = 1000;
+        auto consider = [&] (int n)
+        {
+            if (n < 0 || n > 127)
+                return;
+            auto& pads = table[(size_t) n];
+            if (pads.size() < best && std::find (pads.begin(), pads.end(), pad) != pads.end())
+            {
+                best = pads.size();
+                notes[(size_t) pad] = n;
+            }
+        };
+        for (auto n : preferred)
+            consider (n);
+        consider (kit.pads[(size_t) pad].note);
+        for (int n = 0; n < 128; ++n)
+            consider (n);
+    }
+    return notes;
+}
+
 std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* samples, const TriggerMap* triggers, const PreviewSound* preview,
                                           bool playLoops, int disabledRows)
 {
@@ -110,6 +158,10 @@ std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* sampl
     rt->pitchBendRange = kit.pitchBendRange;
     rt->pads.resize (kit.pads.size());
     rt->padNote.fill (-1);
+    {
+        auto out = padOutputNotes (kit, triggers);
+        std::copy (out.begin(), out.end(), rt->outNote.begin());
+    }
 
     bool anySolo = false;
     for (auto& p : kit.pads)

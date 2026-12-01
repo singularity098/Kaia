@@ -21,6 +21,7 @@ namespace UserFiles
     juce::File libraryCacheFile();      // library-index.xml
     juce::File drumMapsDirectory();     // drum-maps/ (custom drum module maps)
     juce::File favouritesFile();        // favourites.txt (library programs and samples)
+    juce::File midiExportDirectory();   // midi/ (Loop tab patterns dragged out as MIDI files)
 
     // A file name made from something the user typed (never empty, no path separators)
     juce::String safeFileName (const juce::String& name);

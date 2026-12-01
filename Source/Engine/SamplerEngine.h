@@ -14,12 +14,20 @@ struct OutputBus
     float* right = nullptr;
 };
 
-// The Loop tab's pattern, ready for the audio thread (built on the message thread)
+// The Loop tab's patterns, ready for the audio thread (built on the message thread)
 struct LoopRuntime
 {
-    int lengthTicks = 4 * kLoopPpq;
-    int gateTicks = kLoopPpq / 4;        // how long note-on pads are held
-    std::vector<LoopHit> hits;           // sorted by tick, all inside the loop
+    struct Hit { double tick; int pad; int velocity; };     // tick with swing applied
+    struct Pattern
+    {
+        int lengthTicks = 4 * kLoopPpq;
+        std::vector<Hit> hits;           // sorted by tick, all inside the pattern
+    };
+
+    std::array<Pattern, kLoopPatterns> patterns;
+    int current = 0;                     // the pattern to play (switches at the end of the playing one)
+    int gateTicks = kLoopPpq / 4;        // how long note-on pads and MIDI notes are held
+    bool playPads = true, sendMidi = false;
 
     static std::unique_ptr<LoopRuntime> build (const Loop&);
 };
@@ -76,11 +84,16 @@ public:
     void setLoopTempo (double bpm, bool syncToHost) noexcept;
     // Audio thread, before process(): where the host's transport is
     void setHostTransport (const HostTransport& t) noexcept   { host = t; }
-    // Playback position in ticks inside the loop, -1 while it isn't running; the tempo it plays at
+    // Playback position in ticks inside the playing pattern, -1 while it isn't running; which
+    // pattern plays; the tempo it plays at
     float getLoopPosition() const noexcept             { return loopPosition.load (std::memory_order_relaxed); }
+    int getPlayingPattern() const noexcept             { return loopPatternPlaying.load (std::memory_order_relaxed); }
     float getLoopTempo() const noexcept                { return loopTempo.load (std::memory_order_relaxed); }
     bool isFollowingHost() const noexcept              { return followingHost.load (std::memory_order_relaxed); }   // host position
     bool isTempoFromHost() const noexcept              { return tempoFromHost.load (std::memory_order_relaxed); }
+    // Audio thread, after process(): the loop's MIDI out of this block (note-ons and note-offs on
+    // kLoopMidiChannel), added to the buffer
+    void writeLoopMidi (juce::MidiBuffer& out) const;
 
     // Feedback for the UI
     int getActiveVoiceCount() const noexcept           { return activeVoiceCount.load (std::memory_order_relaxed); }
@@ -161,6 +174,8 @@ private:
     void playPreview();
     int scheduleLoop (int numSamples) noexcept;
     void triggerLoopHit (int padIndex, int velocity, int gateSamples, bool newEvent);
+    void sendLoopNote (int offset, int padIndex, int velocity, int gateSamples) noexcept;
+    void finishLoopMidi (int numSamples, bool flushAll) noexcept;
     void pushUiEvent (const UiEvent& e);
     Voice* allocateVoice();
     void startVoice (Voice& v, const PadRT& pad, const LayerRT& layer, int padIndex, int note, int inputNote, int velocity);
@@ -196,12 +211,21 @@ private:
     HostTransport host;
     juce::uint32 seenLoopStarts = 0;
     double ownTicks = 0.0, expectedTick = 0.0;
+    double patternOrigin = 0.0;               // host tick where the playing pattern started (synced)
+    int playingPattern = 0;
     bool haveExpectedTick = false;
     int loopGateSamples = 0;
     struct LoopEvent { int offset; int pad; int velocity; };
     static constexpr int kMaxLoopEvents = 512;
     std::array<LoopEvent, kMaxLoopEvents> loopEvents {};
+    // MIDI out: this block's events (velocity 0 = note-off) and the notes still held (samples left, -1 = off)
+    struct MidiOutEvent { int offset; juce::uint8 note, velocity; };
+    static constexpr int kMaxMidiOut = 1024;
+    std::array<MidiOutEvent, kMaxMidiOut> midiOut {};
+    int numMidiOut = 0;
+    std::array<int, 128> midiNoteLeft {}, midiNoteStart {};   // start: offset of a note-on sent in this block, else -1
     std::atomic<float> loopPosition { -1.0f }, loopTempo { 120.0f };
+    std::atomic<int> loopPatternPlaying { -1 };
     std::atomic<bool> followingHost { false }, tempoFromHost { false };
 
     std::array<juce::uint32, kMaxPads> roundRobin {};

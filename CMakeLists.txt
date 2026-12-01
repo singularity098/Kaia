@@ -67,6 +67,7 @@ set(KAIA_CORE_SOURCES
     Source/Model/Kit.cpp
     Source/Model/TriggerMap.cpp
     Source/Model/Loop.cpp
+    Source/Model/LoopTemplates.cpp
     Source/Model/UserFiles.cpp
     Source/Formats/ZipReader.cpp
     Source/Formats/SampleSource.cpp
@@ -154,7 +155,7 @@ juce_add_plugin(Kaia
     DESCRIPTION                 "Drum sampler for MPC programs (XPM, XPN, PGM)"
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
-    NEEDS_MIDI_OUTPUT           FALSE
+    NEEDS_MIDI_OUTPUT           TRUE
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD     FALSE

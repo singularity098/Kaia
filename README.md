@@ -20,9 +20,10 @@
 * **Electronic drum kits**: pick your module (Roland TD-10 and other V-Drums, Alesis, Yamaha DTX,
   General MIDI) and its drums play a fixed pad layout; edit the note map and save it as your own;
   **MIDI Learn** on any pad. The footer shows every incoming MIDI note and its velocity.
-* **Loop editor**: build a drum pattern by lighting up steps on a grid, one row per pad. 16ths,
-  8ths or quarters, straight or triplets, any time signature, 1–8 bars; the tempo follows your
-  DAW (in time with its bars) or is set by hand.
+* **Loop editor**: build drum patterns by lighting up steps on a grid, one row per pad, or start
+  from a template beat. Quarters to 32nds, straight or triplets, swing, per-step velocity, any
+  time signature, 1–8 bars, eight patterns per instance; the tempo follows your DAW (in time with
+  its bars) or is set by hand. Send the pattern out as MIDI, or drag it into your DAW as a MIDI clip.
 * **Library browser**: point Kaia at the folder with all your expansions and samples, then load
   programs or mix and match single pads and samples from different expansions. Save the result
   as a **preset**; your library files are never modified.
@@ -109,14 +110,35 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   bottom; pick another bank with the bank buttons). Click a step to light it (a hit), click it again
   to clear it, drag across steps to paint or erase several; right-click (or shift-click) a step for
   an accent. Click a row's name to hear and select the pad; right-click it to clear the row.
-  *Time* sets the time signature, *Grid* the step length (1/4, 1/8, 1/16 and their triplets), *Bars*
-  the length. Changing the grid never loses hits: a hit that isn't on the new grid lights its step
-  with a dot in the middle and still plays at its own time. **Play** starts and stops the loop.
+  **Velocity**: the lane under the grid shows the velocities of the selected pad's hits; click or
+  drag in it to set them (dragging across steps draws a ramp).
+  *Time* sets the time signature, *Grid* the step length (1/4, 1/8, 1/16, 1/32 and their triplets),
+  *Bars* the pattern's length. Changing the grid never loses hits: a hit that isn't on the new grid
+  lights its step with a dot in the middle and still plays at its own time. **Swing** (50% =
+  straight, 66% = triplet feel, up to 75%) moves every second 8th or 16th note later; the grid
+  stays straight, the timing (and MIDI out, and dragged clips) swings.
+  **Patterns**: the buttons 1–8 hold eight patterns, each with its own hits and length (time
+  signature, grid, swing and tempo are shared). Click one to edit it; while the loop plays, the
+  pattern you pick starts when the playing one ends (its button blinks until then; a bar under a
+  button marks the one playing). Right-click a pattern to copy it to another or clear it.
+  **Templates** fills the current pattern with a basic beat (rock, pop, half-time, shuffle, four on
+  the floor, disco, drum and bass, reggaeton, boom bap, hip-hop, trap, funk, breakbeat, 3/4, 6/8,
+  7/8): kick, snare and closed hi-hat, on the pads whose names say so (Kick, BD, Snare, SD, HH,
+  Closed Hat...), else the pads that play GM notes 36/38/42, else A01/A02/A03 of the shown bank.
+  **Play** starts and stops the loop.
   With **Sync to DAW** on, the loop plays while the DAW's transport runs, at its tempo and lined up
   with its bars (Play arms it; in the standalone app, which has no transport, it simply runs at the
   BPM set here). With Sync off it runs at its own **BPM** from the moment you press Play. The loop
   plays the pads directly (row switches still silence them, chokes work as usual), keeps playing
   when you load other kits, and is saved with the DAW project. *Stop* in the footer stops it too.
+  **MIDI**: click *Drag MIDI* to choose what the loop plays: the pads, the pads and MIDI out, or
+  MIDI out only (the button is lit while it sends MIDI). MIDI out is on channel 10, with the notes
+  that play the pads in Kaia (your drum module's notes when one is picked), each one grid step long;
+  route Kaia's MIDI output to another instrument in your DAW (Reaper: the track's MIDI hardware
+  output/sends; Bitwig: Note Receiver). **Drag** *Drag MIDI* onto a DAW track to drop the current
+  pattern there as a MIDI clip (one pattern long, swing included, at the loop's tempo), or use
+  *Save pattern as MIDI file…* in its menu. Dragged files are written to `midi/` in the config folder
+  (the last 16 are kept).
 * **Library** (header): set your library folder once (*Folder…* or *Settings*), and Kaia scans it
   in the background: every `.xpn`, every folder with programs, and every folder of samples, listed
   at the top level. Click an expansion to open it: its *Programs* and *Samples* open with it (click
@@ -223,7 +245,7 @@ Settings, presets and the library index live in one folder:
 `settings.xml` (recent files, library and Files tab folders, drum module, learned notes, colours,
 loops, library view and fling),
 `presets/*.kaiapreset`, `drum-maps/*.kaiamap` (your own drum maps), `favourites.txt` (starred
-library programs and samples) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
+library programs and samples), `midi/` (Loop patterns dragged out as MIDI files) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
 they are moved automatically. Kaia never writes anywhere else, and in particular never into your
 sample library or expansion files.
 

@@ -30,6 +30,7 @@ juce::File UserFiles::presetsDirectory()   { return configDirectory().getChildFi
 juce::File UserFiles::libraryCacheFile()   { return configDirectory().getChildFile ("library-index.xml"); }
 juce::File UserFiles::drumMapsDirectory()  { return configDirectory().getChildFile ("drum-maps"); }
 juce::File UserFiles::favouritesFile()     { return configDirectory().getChildFile ("favourites.txt"); }
+juce::File UserFiles::midiExportDirectory() { return configDirectory().getChildFile ("midi"); }
 
 bool UserFiles::isInsideConfigDirectory (const juce::File& f)
 {

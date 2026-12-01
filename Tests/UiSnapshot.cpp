@@ -8,6 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "UI/PluginEditor.h"
+#include "Model/LoopTemplates.h"
 
 using namespace kaia;
 
@@ -135,21 +136,26 @@ int main (int argc, char** argv)
                     b->triggerClick();
         pump (400);
     };
-    // The Loop tab with a simple beat playing (loop.png)
-    if (processor.getLoop().hits.empty())
+    // The Loop tab with a template beat playing (loop.png): pattern 1 from the "Funk" template with
+    // a little swing, pattern 2 used too, the hi-hat's velocities in the lane
+    if (processor.getLoop().pattern().isEmpty())
     {
-        auto bank = processor.selectedBank * kPadsPerBank;
-        processor.editLoop ([bank] (Loop& l)
+        auto pads = findDrumPads (processor.getKit(), processor.getTriggerMap(), processor.selectedBank);
+        const LoopTemplate* funk = nullptr;
+        for (auto& t : loopTemplates())
+            if (juce::String (t.name) == "Funk")
+                funk = &t;
+        processor.editLoop ([&] (Loop& l)
         {
-            // MPC layout: A02 kick, A05 clap, A03 closed hat, A07 open hat
-            for (int s : { 0, 6, 10 })
-                l.setCell (bank + 1, s, Loop::kNormalVelocity);
-            for (int s : { 4, 12 })
-                l.setCell (bank + 4, s, Loop::kAccentVelocity);
-            for (int s = 0; s < 14; s += 2)
-                l.setCell (bank + 2, s, s % 4 == 0 ? Loop::kAccentVelocity : Loop::kNormalVelocity);
-            l.setCell (bank + 6, 14, Loop::kNormalVelocity);
+            l.current = 1;
+            applyLoopTemplate (l, loopTemplates().front(), pads);
+            l.current = 0;
+            applyLoopTemplate (l, *funk, pads);
+            l.swing = 56;
         });
+        if (pads.hat >= 0)
+            processor.selectedPad = pads.hat;
+        processor.sendChangeMessage();
     }
     processor.setLoopPlaying (true);
     click ("Loop");

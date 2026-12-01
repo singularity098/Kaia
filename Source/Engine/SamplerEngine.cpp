@@ -129,6 +129,8 @@ SamplerEngine::SamplerEngine()
 {
     lastRandomLayer.fill (-1);
     lastVelocity.fill (100);
+    midiNoteLeft.fill (-1);
+    midiNoteStart.fill (-1);
     SincTable::get();   // build the tables now, not on the audio thread
 }
 
@@ -177,12 +179,22 @@ void SamplerEngine::collectGarbage()
 std::unique_ptr<LoopRuntime> LoopRuntime::build (const Loop& loop)
 {
     auto rt = std::make_unique<LoopRuntime>();
-    rt->lengthTicks = juce::jmax (1, loop.lengthTicks());
+    rt->current = juce::jlimit (0, kLoopPatterns - 1, loop.current);
     rt->gateTicks = juce::jmax (1, loop.stepTicks());
-    rt->hits.reserve (loop.hits.size());
-    for (auto& h : loop.hits)
-        if (h.tick >= 0 && h.tick < rt->lengthTicks && h.pad >= 0 && h.pad < kMaxPads)
-            rt->hits.push_back (h);
+    rt->playPads = loop.output != LoopOutput::Midi;
+    rt->sendMidi = loop.output != LoopOutput::Pads;
+    for (int i = 0; i < kLoopPatterns; ++i)
+    {
+        auto& src = loop.patterns[(size_t) i];
+        auto& dst = rt->patterns[(size_t) i];
+        dst.lengthTicks = juce::jmax (1, loop.lengthTicks (i));
+        dst.hits.reserve (src.hits.size());
+        for (auto& h : src.hits)
+            if (h.tick >= 0 && h.tick < dst.lengthTicks && h.pad >= 0 && h.pad < kMaxPads)
+                dst.hits.push_back ({ juce::jmin ((double) dst.lengthTicks - 0.001, loop.swungTick (h.tick)), h.pad, h.velocity });
+        // swing keeps the order inside a pattern; sort anyway in case of rounding at bar ends
+        std::stable_sort (dst.hits.begin(), dst.hits.end(), [] (const Hit& a, const Hit& b) { return a.tick < b.tick; });
+    }
     return rt;
 }
 
@@ -826,56 +838,77 @@ int SamplerEngine::scheduleLoop (int numSamples) noexcept
     if (loop == nullptr || ! loopPlaying.load (std::memory_order_relaxed) || (follow && ! host.playing) || numSamples <= 0)
     {
         loopPosition.store (-1.0f, std::memory_order_relaxed);
+        loopPatternPlaying.store (-1, std::memory_order_relaxed);
         haveExpectedTick = false;
-        return 0;
+        return -1;
     }
 
-    const auto length = (double) loop->lengthTicks;
     const auto ticksPerSample = bpm / 60.0 * kLoopPpq / sampleRate;
     const auto blockTicks = numSamples * ticksPerSample;
     loopGateSamples = juce::jmax (1, (int) (loop->gateTicks / ticksPerSample));
 
     auto startTick = follow ? host.ppq * kLoopPpq : ownTicks;
-    // Hosts report positions with rounding errors: carry on from where the last block ended rather
-    // than playing a hit on the boundary twice (or not at all)
-    if (haveExpectedTick && std::abs (startTick - expectedTick) < 0.01)
+    if (! haveExpectedTick)
+    {
+        // Starting: the selected pattern, lined up with the host's bars (or from its top)
+        playingPattern = loop->current;
+        patternOrigin = 0.0;
+    }
+    else if (std::abs (startTick - expectedTick) < 0.01)
+    {
+        // Hosts report positions with rounding errors: carry on from where the last block ended
+        // rather than playing a hit on the boundary twice (or not at all)
         startTick = expectedTick;
+    }
+    else if (follow)
+    {
+        patternOrigin = 0.0;    // the host jumped: line the pattern up with its bars again
+    }
 
-    auto pos = std::fmod (startTick, length);
+    auto* pattern = &loop->patterns[(size_t) juce::jlimit (0, kLoopPatterns - 1, playingPattern)];
+    auto length = (double) pattern->lengthTicks;
+    auto pos = std::fmod (startTick - (follow ? patternOrigin : 0.0), length);
     if (pos < 0.0)
         pos += length;
     if (pos >= length)
         pos = 0.0;
     loopPosition.store ((float) pos, std::memory_order_relaxed);
+    loopPatternPlaying.store (playingPattern, std::memory_order_relaxed);
 
     int count = 0;
     double done = 0.0;
     for (int wraps = 0; done < blockTicks && wraps < 64; ++wraps)
     {
         auto segmentEnd = juce::jmin (length, pos + (blockTicks - done));
-        auto it = std::lower_bound (loop->hits.begin(), loop->hits.end(), pos,
-                                    [] (const LoopHit& h, double t) { return (double) h.tick < t; });
-        for (; it != loop->hits.end() && (double) it->tick < segmentEnd; ++it)
+        auto it = std::lower_bound (pattern->hits.begin(), pattern->hits.end(), pos,
+                                    [] (const LoopRuntime::Hit& h, double t) { return h.tick < t; });
+        for (; it != pattern->hits.end() && it->tick < segmentEnd; ++it)
         {
             if (count >= kMaxLoopEvents)
                 break;
-            auto offset = (int) ((done + ((double) it->tick - pos)) / ticksPerSample);
+            auto offset = (int) ((done + (it->tick - pos)) / ticksPerSample);
             loopEvents[(size_t) count++] = { juce::jlimit (0, numSamples - 1, offset), it->pad, it->velocity };
         }
         done += segmentEnd - pos;
-        pos = segmentEnd >= length ? 0.0 : segmentEnd;
+        pos = segmentEnd;
+        if (segmentEnd >= length)
+        {
+            // The end of the pattern: another pattern picked meanwhile starts here
+            pos = 0.0;
+            if (loop->current != playingPattern)
+            {
+                playingPattern = loop->current;
+                pattern = &loop->patterns[(size_t) playingPattern];
+                length = (double) pattern->lengthTicks;
+                patternOrigin = startTick + done;
+            }
+        }
     }
 
-    auto endTick = startTick + blockTicks;
     if (follow)
-    {
-        expectedTick = endTick;
-    }
+        expectedTick = startTick + blockTicks;
     else
-    {
-        ownTicks = std::fmod (endTick, length);
-        expectedTick = ownTicks;
-    }
+        ownTicks = expectedTick = pos;
     haveExpectedTick = true;
     return count;
 }
@@ -896,6 +929,57 @@ void SamplerEngine::triggerLoopHit (int padIndex, int velocity, int gateSamples,
     for (auto& v : voices)
         if (v.active && v.serial > firstSerial && v.trigger == TriggerMode::NoteOn)
             v.gateLeft = gateSamples;
+}
+
+void SamplerEngine::sendLoopNote (int offset, int padIndex, int velocity, int gateSamples) noexcept
+{
+    if (current == nullptr || padIndex < 0 || padIndex >= kMaxPads || numMidiOut >= kMaxMidiOut - 1)
+        return;
+    auto note = current->outNote[(size_t) padIndex];
+    if (note < 0 || note > 127)
+        return;
+    // A note still held is let go of first (at its own time if that's already past)
+    auto& left = midiNoteLeft[(size_t) note];
+    if (left >= 0)
+        midiOut[(size_t) numMidiOut++] = { juce::jmin (left, offset), (juce::uint8) note, 0 };
+    midiOut[(size_t) numMidiOut++] = { offset, (juce::uint8) note, (juce::uint8) juce::jlimit (1, 127, velocity) };
+    left = offset + juce::jmax (1, gateSamples);
+    midiNoteStart[(size_t) note] = offset;
+}
+
+void SamplerEngine::finishLoopMidi (int numSamples, bool flushAll) noexcept
+{
+    for (int n = 0; n < 128; ++n)
+    {
+        auto& left = midiNoteLeft[(size_t) n];
+        if (left < 0)
+            continue;
+        auto& start = midiNoteStart[(size_t) n];
+        if (flushAll || left < numSamples)
+        {
+            // Flushing: right away, or right after the note-on if it was sent in this block
+            auto at = left < numSamples ? left : juce::jmax (0, start);
+            if (numMidiOut < kMaxMidiOut)
+                midiOut[(size_t) numMidiOut++] = { juce::jlimit (0, juce::jmax (0, numSamples - 1), at), (juce::uint8) n, 0 };
+            left = -1;
+        }
+        else
+        {
+            left -= numSamples;
+        }
+        start = -1;
+    }
+}
+
+void SamplerEngine::writeLoopMidi (juce::MidiBuffer& out) const
+{
+    for (int i = 0; i < numMidiOut; ++i)
+    {
+        auto& e = midiOut[(size_t) i];
+        out.addEvent (e.velocity > 0 ? juce::MidiMessage::noteOn (kLoopMidiChannel, e.note, e.velocity)
+                                     : juce::MidiMessage::noteOff (kLoopMidiChannel, e.note),
+                      e.offset);
+    }
 }
 
 void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juce::MidiBuffer& midi)
@@ -919,7 +1003,8 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
         }
     }
 
-    if (panicRequested.exchange (false))
+    const auto panicked = panicRequested.exchange (false);
+    if (panicked)
         for (auto& v : voices)
             if (v.active)
                 v.kill (kPanicFadeSec, sampleRate);
@@ -981,7 +1066,11 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
     };
 
     // Loop hits of this block, merged with the MIDI input in time order
-    const auto numLoopEvents = scheduleLoop (numSamples);
+    numMidiOut = 0;
+    const auto scheduled = scheduleLoop (numSamples);
+    const auto numLoopEvents = juce::jmax (0, scheduled);
+    const auto playPads = currentLoop == nullptr || currentLoop->playPads;
+    const auto sendMidi = currentLoop != nullptr && currentLoop->sendMidi;
     int nextLoopEvent = 0;
     int position = 0;
     auto playLoopUntil = [&] (int when)
@@ -992,7 +1081,10 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
             renderAll (position, e.offset - position);
             position = juce::jmax (position, e.offset);
             auto newEvent = nextLoopEvent == 0 || loopEvents[(size_t) nextLoopEvent - 1].offset != e.offset;
-            triggerLoopHit (e.pad, e.velocity, loopGateSamples, newEvent);
+            if (playPads)
+                triggerLoopHit (e.pad, e.velocity, loopGateSamples, newEvent);
+            if (sendMidi)
+                sendLoopNote (e.offset, e.pad, e.velocity, loopGateSamples);
         }
     };
 
@@ -1006,6 +1098,8 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
     }
     playLoopUntil (numSamples);
     renderAll (position, numSamples - position);
+    // MIDI out: notes end after a step; all of them when the loop stops or stops sending
+    finishLoopMidi (numSamples, scheduled < 0 || ! sendMidi || panicked);
 
     // Feedback for the UI
     int perPad[kMaxPads] = {};

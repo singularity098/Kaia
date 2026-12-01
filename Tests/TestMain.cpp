@@ -11,6 +11,7 @@
 #include "Engine/SamplerEngine.h"
 #include "Engine/KitRuntime.h"
 #include "Model/TriggerMap.h"
+#include "Model/LoopTemplates.h"
 #include "Model/UserFiles.h"
 #include "Formats/Library.h"
 #include <atomic>
@@ -1522,7 +1523,7 @@ static void testLoop()
         loop.numerator = 7;
         loop.denominator = 8;
         loop.grid = LoopGrid::Eighth;
-        loop.bars = 2;
+        loop.pattern().bars = 2;
         CHECK (loop.numSteps() == 14 && loop.stepsPerBeat() == 1, "7/8, two bars of 8ths = 14 steps");
 
         Loop l2;
@@ -1535,10 +1536,10 @@ static void testLoop()
         l2.grid = LoopGrid::Sixteenth;
         CHECK (l2.cellVelocity (0, 1) == 100, "changing the grid keeps the hits");
         l2.setCell (0, 1, 0);
-        CHECK (l2.cellVelocity (0, 1) == 0 && l2.hits.size() == 1, "clearing a cell removes its hit");
+        CHECK (l2.cellVelocity (0, 1) == 0 && l2.pattern().hits.size() == 1, "clearing a cell removes its hit");
         l2.setCell (0, 2, 90);
         l2.setCell (0, 2, 80);
-        CHECK (l2.hits.size() == 2 && l2.cellVelocity (0, 2) == 80, "one hit per cell");
+        CHECK (l2.pattern().hits.size() == 2 && l2.cellVelocity (0, 2) == 80, "one hit per cell");
 
         l2.numerator = 5;
         l2.bpm = 97.5;
@@ -1555,9 +1556,9 @@ static void testLoop()
         bad.setAttribute ("bpm", 1.0e9);
         bad.setAttribute ("hits", "0:0:100 0:0:100 -5:1:100 12:999:100 24:2:0 garbage 36:3:127");
         auto clamped = Loop::fromXml (bad);
-        CHECK (clamped.numerator == 16 && clamped.denominator == 4 && clamped.bars == 1 && clamped.bpm == 300.0
+        CHECK (clamped.numerator == 16 && clamped.denominator == 4 && clamped.pattern().bars == 1 && clamped.bpm == 300.0
                && (int) clamped.grid < kNumLoopGrids, "bad loop settings are clamped");
-        CHECK (clamped.hits.size() == 2, "bad and duplicate hits are dropped (" << (int) clamped.hits.size() << ")");
+        CHECK (clamped.pattern().hits.size() == 2, "bad and duplicate hits are dropped (" << (int) clamped.pattern().hits.size() << ")");
     }
 
     auto kit = Kit::makeEmpty();
@@ -1671,6 +1672,336 @@ static void testLoop()
         CHECK (std::abs (onset - 100) <= 1, "position follows the host's jumps (" << onset << ")");
         engine.setLoopPlaying (false);
         engine.collectGarbage();
+    }
+}
+
+// Loop tab: swing, 32nds, patterns, velocities, MIDI out, MIDI files and templates
+static void testLoopFeatures()
+{
+    SECTION ("Loop tab: patterns, swing, MIDI and templates");
+    {
+        Loop loop;
+        loop.grid = LoopGrid::ThirtySecond;
+        CHECK (loop.numSteps() == 32 && loop.stepTicks() == 6, "1/32: 32 steps per 4/4 bar");
+        loop.grid = LoopGrid::ThirtySecondTriplet;
+        CHECK (loop.numSteps() == 48 && loop.stepTicks() == 4, "1/32T: 48 steps per 4/4 bar");
+        CHECK (gridsInMenuOrder().size() == (size_t) kNumLoopGrids, "every grid is in the menu");
+
+        // Swing warps the second note of each pair
+        Loop sw;
+        CHECK (sw.swungTick (12) == 12.0, "no swing: straight");
+        sw.swing = 75;
+        CHECK (std::abs (sw.swungTick (12) - 18.0) < 1.0e-9 && sw.swungTick (0) == 0.0 && sw.swungTick (24) == 24.0,
+               "16th swing 75%: the off 16th moves to 3/4 of the pair (" << sw.swungTick (12) << ")");
+        sw.swing = 66;
+        CHECK (std::abs (sw.swungTick (12) - 15.84) < 1.0e-9 && std::abs (sw.swungTick (18) - (15.84 + 6.0 * 8.16 / 12.0)) < 1.0e-9,
+               "16th swing 66%; 32nds in between follow");
+        sw.swingUnit = LoopGrid::Eighth;
+        sw.swing = 75;
+        CHECK (std::abs (sw.swungTick (24) - 36.0) < 1.0e-9 && sw.swungTick (12) == 18.0 && sw.swungTick (48) == 48.0, "8th swing");
+        sw.numerator = 7;
+        sw.denominator = 8;     // 7 eighths: the last 8th of the bar has no partner and stays put
+        CHECK (sw.swungTick (6 * 24) == 144.0 && sw.swungTick (168) == 168.0 && std::abs (sw.swungTick (168 + 24) - 204.0) < 1.0e-9,
+               "odd meters: the cut-off pair stays straight, the next bar starts again");
+
+        // Patterns: cells, bars and velocities belong to the current one
+        Loop pl;
+        pl.setCell (0, 0, 100);
+        pl.current = 3;
+        CHECK (pl.cellVelocity (0, 0) == 0 && pl.pattern().isEmpty(), "another pattern is empty");
+        pl.setCell (5, 2, 90);
+        pl.pattern().bars = 2;
+        pl.setCellVelocity (5, 2, 33);
+        pl.setCellVelocity (5, 3, 99);  // no hit: nothing happens
+        CHECK (pl.cellVelocity (5, 2) == 33 && pl.pattern().hits.size() == 1 && pl.lengthTicks() == 384, "velocity of a cell");
+        pl.swing = 61;
+        pl.swingUnit = LoopGrid::Eighth;
+        pl.output = LoopOutput::PadsAndMidi;
+        pl.grid = LoopGrid::ThirtySecond;
+        auto back = Loop::fromXml (*pl.toXml());
+        CHECK (back == pl, "patterns, swing and output survive XML");
+
+        juce::XmlElement old ("Loop");    // the first version: one pattern on <Loop>
+        old.setAttribute ("bars", 2);
+        old.setAttribute ("grid", 5);
+        old.setAttribute ("hits", "0:0:100 12:1:127");
+        auto upgraded = Loop::fromXml (old);
+        CHECK (upgraded.current == 0 && upgraded.patterns[0].bars == 2 && upgraded.patterns[0].hits.size() == 2
+               && upgraded.grid == LoopGrid::SixteenthTriplet && upgraded.swing == 50 && upgraded.output == LoopOutput::Pads,
+               "single-pattern loops load into pattern 1");
+        juce::XmlElement bad ("Loop");
+        bad.setAttribute ("current", 99);
+        bad.setAttribute ("swing", 3);
+        bad.setAttribute ("swingUnit", 0);
+        bad.setAttribute ("output", 7);
+        bad.createNewChildElement ("Pattern")->setAttribute ("index", 42);
+        auto clamped = Loop::fromXml (bad);
+        CHECK (clamped.current == kLoopPatterns - 1 && clamped.swing == 50 && clamped.swingUnit == LoopGrid::Sixteenth
+               && (int) clamped.output <= 2, "bad pattern settings are clamped");
+
+        // Templates: the step strings match their grids, and every role plays
+        for (auto& t : loopTemplates())
+        {
+            Loop tl;
+            tl.numerator = t.numerator;
+            tl.denominator = t.denominator;
+            tl.grid = t.grid;
+            tl.pattern().bars = t.bars;
+            auto steps = [] (const char* text) { int n = 0; for (auto* c = text; *c != 0; ++c) if (*c != ' ') ++n; return n; };
+            CHECK (steps (t.kick) == tl.numSteps() && steps (t.snare) == tl.numSteps() && steps (t.hat) == tl.numSteps(),
+                   "template \"" << t.name << "\" has " << tl.numSteps() << " steps per voice");
+            DrumRolePads roles { 10, 20, 30 };
+            applyLoopTemplate (tl, t, roles);
+            CHECK (tl.padHasHits (10) && tl.padHasHits (20) && tl.padHasHits (30) && tl.pattern().bars == t.bars,
+                   "template \"" << t.name << "\" plays kick, snare and hi-hat");
+        }
+    }
+
+    // Finding the kick, snare and hi-hat
+    {
+        auto kit = Kit::makeEmpty();
+        auto named = [&kit] (int pad, const juce::String& name)
+        {
+            kit.pads[(size_t) pad].name = name;
+            Layer l;
+            l.sample.file = "/x/" + name + ".wav";
+            kit.pads[(size_t) pad].layers.push_back (l);
+        };
+        TriggerMap programMap;
+        auto roles = findDrumPads (kit, programMap, 1);
+        CHECK (roles.kick == 16 && roles.snare == 17 && roles.hat == 18, "empty kit: A01-A03 of the shown bank");
+        named (5, "Open Hat");
+        named (6, "Snare Rim");
+        named (7, "SD Tight");
+        named (9, "HH Closed");
+        named (21, "Kick_01");
+        roles = findDrumPads (kit, programMap, 0);
+        CHECK (roles.kick == 21 && roles.snare == 7 && roles.hat == 9, "found by name (" << roles.kick << " " << roles.snare << " " << roles.hat << ")");
+
+        auto gm = Kit::makeEmpty();
+        for (int i = 0; i < 16; ++i)
+        {
+            Layer l;
+            l.sample.file = "/x/sample" + juce::String (i) + ".wav";
+            gm.pads[(size_t) i].layers.push_back (l);
+        }
+        roles = findDrumPads (gm, programMap, 0);
+        auto padFor = [&gm] (int note) { for (int i = 0; i < 16; ++i) if (gm.pads[(size_t) i].note == note) return i; return -1; };
+        CHECK (roles.kick == padFor (36) && roles.snare == padFor (38) && roles.hat == padFor (42),
+               "unnamed samples: the pads that play GM 36 / 38 / 42");
+    }
+
+    // The notes the loop sends: the trigger map's notes
+    {
+        auto kit = Kit::makeEmpty();
+        TriggerMap td10;
+        td10.selectModule ("roland-td10");
+        auto notes = padOutputNotes (kit, &td10);
+        CHECK (notes[0] == 36 && notes[1] == 38 && notes[2] == 42 && notes[3] == 44 && notes[7] == 46 && notes[8] == 41,
+               "TD-10: kick 36, snare 38, closed hi-hat 42, pedal 44, open 46, floor tom 41");
+        auto own = padOutputNotes (kit, nullptr);
+        CHECK (own[0] == kit.pads[0].note && own[1] == kit.pads[1].note, "without a map: the program's notes");
+    }
+
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    addTonePad (kit, samples, 0, 200.0, 0.2);
+    addTonePad (kit, samples, 1, 400.0, 0.2);
+
+    // Swing moves the hit; pattern switches wait for the end of the playing pattern
+    {
+        SamplerEngine engine;
+        engine.prepare (44100.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        Loop loop;
+        loop.syncToHost = false;
+        loop.setCell (0, 1, 100);                 // tick 12
+        loop.swing = 75;                          // -> tick 18 = 8268.75 samples at 120 BPM
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopTempo (120.0, false);
+        engine.setLoopPlaying (true);
+        auto out = render (engine, {}, 0.5, 44100.0, 256, true);
+        auto onset = firstSound (out);
+        CHECK (std::abs (onset - 8268) <= 1, "swing delays the off 16th (" << onset << ")");
+        CHECK (trackedAllocations.load() == 0, "the swung sequencer doesn't allocate");
+        engine.setLoopPlaying (false);
+        render (engine, {}, 0.1, 44100.0);
+
+        Loop two;
+        two.syncToHost = false;
+        two.setCell (0, 0, 100);                  // pattern 1: pad A01 on the one
+        two.current = 1;
+        two.setCell (1, 0, 100);                  // pattern 2: pad A02 on the one
+        two.current = 0;
+        engine.setLoop (LoopRuntime::build (two));
+        engine.setLoopPlaying (true);
+        auto hitsBefore = engine.getPadHitCount (0);
+        render (engine, {}, 1.0, 44100.0);        // half of pattern 1 (2 s per bar)
+        CHECK (engine.getPlayingPattern() == 0 && engine.getPadHitCount (0) == hitsBefore + 1, "pattern 1 plays");
+        two.current = 1;
+        engine.setLoop (LoopRuntime::build (two));
+        out = render (engine, {}, 0.9, 44100.0);
+        CHECK (engine.getPlayingPattern() == 0 && firstSound (out) < 0, "a picked pattern waits for the end of the playing one");
+        out = render (engine, {}, 0.5, 44100.0, 128, true);
+        onset = firstSound (out);
+        CHECK (std::abs (onset - (88200 - 1.9 * 44100)) <= 1 && engine.getPadHitCount (1) == 1 && engine.getPlayingPattern() == 1,
+               "then it takes over on the bar line (" << onset << ")");
+        CHECK (trackedAllocations.load() == 0, "switching patterns doesn't allocate");
+        engine.setLoopPlaying (false);
+        render (engine, {}, 0.1, 44100.0);
+        CHECK (engine.getPlayingPattern() == -1, "stopped: no pattern plays");
+        engine.collectGarbage();
+    }
+
+    // Synced: a switch lines the new pattern up with the switch point, a jump with the host's bars
+    {
+        SamplerEngine engine;
+        engine.prepare (44100.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        Loop loop;
+        loop.patterns[0].bars = 1;
+        loop.setCell (0, 0, 100);
+        loop.current = 1;
+        loop.pattern().bars = 2;
+        loop.setCell (1, 16, 100);                // pattern 2: A02 at the start of its second bar
+        loop.current = 0;
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopTempo (120.0, true);
+        engine.setLoopPlaying (true);
+        double ppq = 4.0;                         // bar 2 of the song
+        auto run = [&] (double seconds)
+        {
+            Render r;
+            r.numSamples = (int) (seconds * 44100.0);
+            r.ch.assign (SamplerEngine::kNumOutputs * 2, std::vector<float> ((size_t) r.numSamples + 256, 0.0f));
+            juce::MidiBuffer midi;
+            OutputBus outs[SamplerEngine::kNumOutputs];
+            for (int pos = 0; pos < r.numSamples; pos += 256)
+            {
+                auto n = juce::jmin (256, r.numSamples - pos);
+                for (int o = 0; o < SamplerEngine::kNumOutputs; ++o)
+                    outs[o] = { r.get (o, 0) + pos, r.get (o, 1) + pos };
+                HostTransport t { true, true, ppq, 120.0 };
+                engine.setHostTransport (t);
+                engine.process (outs, n, midi);
+                ppq += n / 22050.0;
+            }
+            return r;
+        };
+        run (1.0);
+        loop.current = 1;
+        engine.setLoop (LoopRuntime::build (loop));
+        run (1.0);                                // to bar 3 (ppq 8): pattern 2 starts there
+        auto out = run (2.5);                     // its second bar starts at ppq 12 = 2 s later
+        auto onset = firstSound (out);
+        CHECK (engine.getPlayingPattern() == 1 && std::abs (onset - 88200) <= 2,
+               "a 2-bar pattern picked in bar 2 starts on bar 3 (" << onset << ")");
+        engine.setLoopPlaying (false);
+        engine.collectGarbage();
+    }
+
+    // MIDI out: note-ons on the pad's note, note-offs a step later, all off when the loop stops
+    {
+        SamplerEngine engine;
+        engine.prepare (44100.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        Loop loop;
+        loop.syncToHost = false;
+        loop.output = LoopOutput::Midi;
+        loop.setCell (0, 0, 111);
+        loop.setCell (1, 2, 90);                  // tick 24 = 11025 samples
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopTempo (120.0, false);
+        engine.setLoopPlaying (true);
+
+        struct Out { int sample; int note; int velocity; };
+        std::vector<Out> events;
+        Render r;
+        r.numSamples = 44100;
+        r.ch.assign (SamplerEngine::kNumOutputs * 2, std::vector<float> ((size_t) r.numSamples + 256, 0.0f));
+        juce::MidiBuffer in, midiOut;
+        midiOut.ensureSize (4096);
+        OutputBus outs[SamplerEngine::kNumOutputs];
+        auto block = [&] (int pos, int n)
+        {
+            for (int o = 0; o < SamplerEngine::kNumOutputs; ++o)
+                outs[o] = { r.get (o, 0) + pos, r.get (o, 1) + pos };
+            trackAllocations = true;
+            engine.process (outs, n, in);
+            midiOut.clear();
+            engine.writeLoopMidi (midiOut);
+            trackAllocations = false;
+            for (const auto m : midiOut)
+            {
+                auto msg = m.getMessage();
+                CHECK (msg.getChannel() == kLoopMidiChannel, "MIDI out on channel 10");
+                events.push_back ({ pos + m.samplePosition, msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0 });
+            }
+        };
+        for (int pos = 0; pos < r.numSamples; pos += 256)
+            block (pos, juce::jmin (256, r.numSamples - pos));
+        CHECK (trackedAllocations.load() == 0, "MIDI out doesn't allocate");
+        CHECK (firstSound (r) < 0, "MIDI out only: the pads stay silent");
+        auto a01 = kit.pads[0].note, a02 = kit.pads[1].note;
+        CHECK (events.size() >= 4 && events[0].sample == 0 && events[0].note == a01 && events[0].velocity == 111
+               && events[1].note == a01 && events[1].velocity == 0 && std::abs (events[1].sample - 5512) <= 1
+               && events[2].note == a02 && std::abs (events[2].sample - 11025) <= 1 && events[2].velocity == 90,
+               "note-on, note-off one 16th later, the next hit (" << (int) events.size() << " events)");
+        events.clear();
+        engine.setLoopPlaying (false);
+        for (int pos = 0; pos < 2048; pos += 256)
+            block (pos, 256);
+        CHECK (events.empty(), "nothing held, nothing sent after stopping");
+
+        // Stopping in the middle of a note lets go of it
+        loop.output = LoopOutput::PadsAndMidi;
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopPlaying (true);
+        block (0, 256);
+        engine.setLoopPlaying (false);
+        block (256, 256);
+        CHECK (events.size() == 2 && events[0].velocity > 0 && events[1].velocity == 0 && events[1].note == a01 && events[1].sample == 256,
+               "stopping sends the note-off right away");
+        CHECK (firstSound (r) >= 0, "pads and MIDI: the pads play too");
+        engine.collectGarbage();
+    }
+
+    // The pattern as a MIDI file
+    {
+        Loop loop;
+        loop.numerator = 3;
+        loop.setCell (2, 0, 127);
+        loop.setCell (5, 1, 64);                  // tick 12, swung to 18
+        loop.setCell (9, 3, 80);                  // pad without a note: left out
+        loop.swing = 75;
+        std::vector<int> notes ((size_t) kMaxPads, -1);
+        notes[2] = 36;
+        notes[5] = 42;
+        auto file = makeLoopMidiFile (loop, 0, notes, 90.0);
+        juce::MemoryOutputStream stream;
+        CHECK (file.writeTo (stream, 0), "MIDI file written");
+        juce::MidiFile read;
+        juce::MemoryInputStream input (stream.getData(), stream.getDataSize(), false);
+        CHECK (read.readFrom (input) && read.getNumTracks() == 1 && read.getTimeFormat() == 960, "one track, 960 ppq");
+        auto* track = read.getTrack (0);
+        std::vector<juce::MidiMessage> ons;
+        double tempo = 0.0, end = 0.0;
+        int numerator = 0, denominator = 0;
+        for (auto* e : *track)
+        {
+            if (e->message.isNoteOn())
+                ons.push_back (e->message);
+            if (e->message.isTempoMetaEvent())
+                tempo = 60.0 / e->message.getTempoSecondsPerQuarterNote();
+            if (e->message.isTimeSignatureMetaEvent())
+                e->message.getTimeSignatureInfo (numerator, denominator);
+            end = juce::jmax (end, e->message.getTimeStamp());
+        }
+        CHECK (ons.size() == 2 && ons[0].getNoteNumber() == 36 && ons[0].getVelocity() == 127 && ons[0].getTimeStamp() == 0.0
+               && ons[1].getNoteNumber() == 42 && ons[1].getTimeStamp() == 18.0 * 20.0 && ons[1].getChannel() == kLoopMidiChannel,
+               "notes at their swung positions");
+        CHECK (std::abs (tempo - 90.0) < 0.01 && numerator == 3 && denominator == 4 && end == 3.0 * 960.0,
+               "tempo, time signature, and as long as the pattern (" << end << ")");
     }
 }
 
@@ -1994,6 +2325,7 @@ int main (int argc, char** argv)
     testPreview();
     testDisabledRows();
     testLoop();
+    testLoopFeatures();
     testLibrary();
     testUserFiles();
     testRealFiles (realData);
