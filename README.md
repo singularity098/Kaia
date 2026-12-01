@@ -89,6 +89,11 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   keys to switch kits. `<` and `>` step through them.
 * **Pads**: click to play (higher on the pad = harder hit). Right-click for load/copy/paste/clear.
   Drop audio files on a pad to replace its sample; several files become round-robin layers.
+* **Row switches** (the power buttons left of the pads) silence a whole row of pads, in every
+  bank: the top one turns off A13–A16 (and B13–B16, ...). The pads grey out and ignore MIDI.
+  The switches stay as they are when you load other kits and are saved with the DAW project
+  (not with presets), so Kaia can play just the kick, snare and hi-hat of every kit on top of
+  another drum instrument.
 * **Pad editor**: level, pan, tune, velocity sensitivity, envelope, filter, trigger mode, layer
   mode, choke group, output and mono/poly, plus per-layer velocity range, level, tuning, pan and
   reverse. Double-click a layer to replace its sample.

@@ -80,7 +80,7 @@ Tests/
   HostTest.cpp              KaiaHostTest: loads the *built* VST3/LV2 binary like a DAW and checks audio
   UiSnapshot.cpp            KaiaUiSnapshot: renders the real editor to PNG (docs/editor.png; also
                             library.png/library-favourites.png/library-tiles.png/files.png/settings.png/
-                            settings-themes.png when given a library
+                            settings-themes.png when given a library; KAIA_SNAPSHOT_DISABLED_ROWS=<bits> switches pad rows off
                             folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>;
                             KAIA_SNAPSHOT_THEMES=1 adds the editor in every theme, plain and with the pad
                             tint: theme-NN-<name>[-tint].png)
@@ -163,6 +163,11 @@ braces on their own line).
 * Pads started by the same note event never choke each other (`eventFirstSerial`): a note may play
   several pads (open hi-hat = A08 + A04). Simult targets carry the original input note, so the
   same note-off releases them.
+* Row switches (`PadGrid::RowToggle`, left of the pads): `KaiaProcessor::disabledRows`, bit r =
+  row r of every bank (row 0 = pads 1-4, bottom). `buildRuntime (..., disabledRows)` gives those
+  pads no layers, so no input note, audition or simult target reaches them; keygroup programs
+  ignore it (switches hidden). Instance state: kept across kit loads, saved in `KaiaState`
+  (`disabledRows` attribute), not in presets or shared settings.
 * Sample loops are only honoured when the shared setting `playLoops` is on (off by default);
   `buildRuntime (..., playLoops)` drops them otherwise.
 * `KaiaTests` overrides global `operator new` and fails if `process()` allocates — keep it passing.

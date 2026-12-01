@@ -18,6 +18,19 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        paintPad (g);
+
+        // Pads of a disabled row stay visible (and editable) but greyed out
+        if (grid.processor.isPadDisabled (padIndex))
+        {
+            auto r = getLocalBounds().toFloat().reduced (3.0f);
+            g.setColour (Colours::background.withAlpha (0.68f));
+            g.fillRoundedRectangle (r, 6.0f);
+        }
+    }
+
+    void paintPad (juce::Graphics& g)
+    {
         auto& kit = grid.processor.getKit();
         const Pad* pad = padIndex < (int) kit.pads.size() ? &kit.pads[(size_t) padIndex] : nullptr;
         bool loaded = pad != nullptr && ! pad->layers.empty();
@@ -212,6 +225,64 @@ private:
 };
 
 //==============================================================================
+// Switches a row of pads (in every bank) on or off. Drawn as a power symbol: lit while the row plays.
+class PadGrid::RowToggle : public juce::Component,
+                           public juce::SettableTooltipClient
+{
+public:
+    RowToggle (PadGrid& g, int r) : grid (g), row (r) {}
+
+    void paint (juce::Graphics& g) override
+    {
+        bool off = (grid.processor.getDisabledRows() >> row) & 1;
+        auto r = getLocalBounds().toFloat().reduced (1.0f).withSizeKeepingCentre (18.0f, 18.0f);
+        if (isMouseOver())
+        {
+            g.setColour (Colours::panelRaised);
+            g.fillRoundedRectangle (r, 4.0f);
+        }
+        g.setColour (off ? Colours::outline : Colours::outline.brighter (0.15f));
+        g.drawRoundedRectangle (r, 4.0f, 1.0f);
+
+        // Power symbol: an open ring with a stroke through the gap
+        auto c = r.getCentre();
+        float rad = 5.0f;
+        juce::Path p;
+        p.addCentredArc (c.x, c.y, rad, rad, 0.0f, juce::MathConstants<float>::pi * 0.22f,
+                         juce::MathConstants<float>::pi * 1.78f, true);
+        p.startNewSubPath (c.x, c.y - rad - 1.5f);
+        p.lineTo (c.x, c.y - 0.5f);
+        juce::PathStrokeType stroke (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+        if (off)
+            g.setColour (Colours::textDim.withAlpha (0.55f));
+        else
+            setInk (g, r);
+        g.strokePath (p, stroke);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! e.mouseWasDraggedSinceMouseDown() && getLocalBounds().contains (e.getPosition()))
+            grid.processor.setRowDisabled (row, ((grid.processor.getDisabledRows() >> row) & 1) == 0);
+    }
+
+    void updateTooltip()
+    {
+        bool off = (grid.processor.getDisabledRows() >> row) & 1;
+        auto first = row * 4, last = first + 3;
+        auto bank = grid.processor.selectedBank * kPadsPerBank;
+        setTooltip ((off ? "Enable pads " : "Disable pads ") + padName (bank + first) + "-" + padName (bank + last)
+                    + " (this row in every bank). Kept when you load other programs; saved with the project.");
+    }
+
+private:
+    PadGrid& grid;
+    int row;
+};
+
+//==============================================================================
 PadGrid::PadGrid (KaiaProcessor& p) : processor (p)
 {
     for (int b = 0; b < kNumBanks; ++b)
@@ -225,6 +296,9 @@ PadGrid::PadGrid (KaiaProcessor& p) : processor (p)
 
     for (int i = 0; i < kPadsPerBank; ++i)
         addAndMakeVisible (pads.add (new PadButton (*this, i)));
+
+    for (int r = 0; r < kPadsPerBank / 4; ++r)
+        addAndMakeVisible (rowToggles.add (new RowToggle (*this, r)));
 
     for (int i = 0; i < kMaxPads; ++i)
         lastHits[(size_t) i] = processor.getEngine().getPadHitCount (i);
@@ -276,6 +350,14 @@ void PadGrid::refresh()
         pad->setVisible (pad->padIndex < (int) kit.pads.size() || ! kit.isKeygroupProgram);
         pad->repaint();
     }
+
+    // Keygroup programs have no drum rows to switch off
+    for (auto* t : rowToggles)
+    {
+        t->setVisible (! kit.isKeygroupProgram);
+        t->updateTooltip();
+        t->repaint();
+    }
     resized();
 }
 
@@ -303,16 +385,25 @@ void PadGrid::resized()
 {
     auto r = getLocalBounds();
     auto bankRow = r.removeFromTop (30);
+
+    r.removeFromTop (8);
+    constexpr int toggleWidth = 24;   // the row on/off switches, left of the pads
+    auto side = juce::jmin (r.getWidth() - toggleWidth, r.getHeight());
+    auto unit = r.withSizeKeepingCentre (side + toggleWidth, side).withY (r.getY());
+    auto toggles = unit.removeFromLeft (toggleWidth);
+    auto grid = unit;
+    auto cell = side / 4;
+
+    // Bank buttons line up with the pads
+    bankRow.setLeft (grid.getX());
     auto banks = numBanks();
     auto bw = juce::jmin (44, bankRow.getWidth() / juce::jmax (1, kNumBanks));
     for (int b = 0; b < kNumBanks; ++b)
         if (b < banks)
             bankButtons[b]->setBounds (bankRow.removeFromLeft (bw).reduced (2, 0));
 
-    r.removeFromTop (8);
-    auto side = juce::jmin (r.getWidth(), r.getHeight());
-    auto grid = r.withSizeKeepingCentre (side, side).withY (r.getY());
-    auto cell = side / 4;
+    for (int row = 0; row < (int) rowToggles.size(); ++row)
+        rowToggles[row]->setBounds (toggles.getX(), grid.getY() + (3 - row) * cell, toggleWidth - 4, cell);
 
     // MPC layout: pad 1 bottom-left, pad 16 top-right
     for (int i = 0; i < kPadsPerBank; ++i)

@@ -55,6 +55,13 @@ int main (int argc, char** argv)
     processor.selectedPad = pad;
     processor.selectedBank = pad / kPadsPerBank;
 
+    // KAIA_SNAPSHOT_DISABLED_ROWS=<bits>: switch pad rows off (bit 0 = bottom row)
+    {
+        auto rows = juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_DISABLED_ROWS", "0").getIntValue();
+        for (int r = 0; r < 4; ++r)
+            processor.setRowDisabled (r, ((rows >> r) & 1) != 0);
+    }
+
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
     // KAIA_SNAPSHOT_SIZE=WxH: another window size (the interface zooms to fit)
     {

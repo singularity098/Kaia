@@ -219,7 +219,7 @@ void KaiaProcessor::timerCallback()
 
 void KaiaProcessor::rebuildRuntime()
 {
-    engine.setRuntime (buildRuntime (kit, &samples, &triggers, preview.get(), playLoops));
+    engine.setRuntime (buildRuntime (kit, &samples, &triggers, preview.get(), playLoops, disabledRows.load()));
     inputTable = triggers.resolve (kit);
     stateDirty = true;
     sendChangeMessage();
@@ -267,6 +267,18 @@ void KaiaProcessor::setPlayLoops (bool shouldPlayLoops)
     auto& props = settings->get();
     props.setValue ("playLoops", playLoops);
     props.saveIfNeeded();
+    rebuildRuntime();
+}
+
+void KaiaProcessor::setRowDisabled (int row, bool disabled)
+{
+    if (row < 0 || row >= kPadsPerBank / 4)
+        return;
+    auto rows = disabledRows.load();
+    auto newRows = disabled ? (rows | (1 << row)) : (rows & ~(1 << row));
+    if (newRows == rows)
+        return;
+    disabledRows = newRows;
     rebuildRuntime();
 }
 
@@ -878,6 +890,7 @@ void KaiaProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setAttribute ("selectedBank", selectedBank);
     state.setAttribute ("editorWidth", editorWidth.load());
     state.setAttribute ("editorHeight", editorHeight.load());
+    state.setAttribute ("disabledRows", disabledRows.load());
 
     if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
          && juce::MessageManager::getInstance()->isThisTheMessageThread())
@@ -926,6 +939,7 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     editorWidth = xml->getIntAttribute ("editorWidth", editorWidth.load());
     editorHeight = xml->getIntAttribute ("editorHeight", editorHeight.load());
     auto pack      = xml->getStringAttribute ("pack");
+    disabledRows = xml->getIntAttribute ("disabledRows", 0) & 0xf;
 
     auto* kitXml = xml->getChildByName ("Kit");
     if (kitXml == nullptr)
@@ -948,7 +962,7 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto result = KitLoader::reloadKit (Kit::fromXml (*kitXml));
     if (juce::SystemStats::getEnvironmentVariable ("KAIA_DEBUG", {}).isNotEmpty())
         std::cerr << "[Kaia] setState: kit " << result.kit.name << " samples=" << result.samples.size() << " counted=" << result.kit.countSamples() << " missing=" << result.kit.countMissing() << " warnings=" << result.warnings.joinIntoString ("; ") << std::endl;
-    engine.setRuntime (buildRuntime (result.kit, &result.samples, &restoredTriggers, nullptr, playLoops));
+    engine.setRuntime (buildRuntime (result.kit, &result.samples, &restoredTriggers, nullptr, playLoops, disabledRows.load()));
 
     auto apply = [this, result = std::move (result), savedPad, savedBank, pack, restoredTriggers]() mutable
     {

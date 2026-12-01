@@ -27,6 +27,7 @@ public:
 
 private:
     class PadButton;
+    class RowToggle;
 
     void timerCallback() override;
     int numBanks() const;
@@ -35,6 +36,7 @@ private:
     KaiaProcessor& processor;
     juce::OwnedArray<juce::TextButton> bankButtons;
     juce::OwnedArray<PadButton> pads;
+    juce::OwnedArray<RowToggle> rowToggles;
     std::array<juce::uint32, kMaxPads> lastHits {};
     int dropHighlight = -1;
     int shownLearnPad = -1;

@@ -85,8 +85,15 @@ struct PreviewSound
 
 // triggers: how incoming MIDI notes reach the pads (nullptr = the program's own note map).
 // playLoops: honour sample/layer loops on note-on pads (otherwise every sample plays once).
+// disabledRows: bit r set = row r of every bank (pads 4r+1..4r+4, row 0 at the bottom) stays silent;
+// ignored by keygroup programs.
 std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* samples,
                                           const TriggerMap* triggers = nullptr, const PreviewSound* preview = nullptr,
-                                          bool playLoops = true);
+                                          bool playLoops = true, int disabledRows = 0);
+
+inline bool isRowDisabled (int disabledRows, int padIndex) noexcept
+{
+    return padIndex >= 0 && ((disabledRows >> ((padIndex % kPadsPerBank) / 4)) & 1) != 0;
+}
 
 }

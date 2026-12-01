@@ -102,7 +102,7 @@ namespace
 }
 
 std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* samples, const TriggerMap* triggers, const PreviewSound* preview,
-                                          bool playLoops)
+                                          bool playLoops, int disabledRows)
 {
     auto rt = std::make_unique<KitRuntime>();
     rt->gain = (float) dbToGain (kit.volumeDb);
@@ -122,7 +122,9 @@ std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* sampl
     {
         auto& src = kit.pads[i];
         auto& dst = rt->pads[i];
-        buildPad (src, dst, samples, ! src.mute && (! anySolo || src.solo), playLoops, rt->keepAlive);
+        // A disabled row's pads get no layers, so no note, simult target or audition reaches them
+        bool disabled = ! kit.isKeygroupProgram && isRowDisabled (disabledRows, (int) i);
+        buildPad (src, dst, disabled ? nullptr : samples, ! src.mute && (! anySolo || src.solo), playLoops, rt->keepAlive);
 
         if (i < (size_t) kMaxPads)
             rt->padNote[i] = src.isKeygroup() ? -1 : src.note;

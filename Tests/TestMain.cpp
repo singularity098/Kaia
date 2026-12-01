@@ -1467,6 +1467,37 @@ static void testTriggerMap()
     CHECK (std::abs (freqAt (out, 500) - 200.0) < 3, "program note 37 still plays A01 without a module");
 }
 
+static void testDisabledRows()
+{
+    SECTION ("Disabled pad rows");
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    addTonePad (kit, samples, 0, 200.0, 0.5);    // A01, bottom row
+    addTonePad (kit, samples, 12, 400.0, 0.5);   // A13, top row
+    addTonePad (kit, samples, 28, 600.0, 0.5);   // B13, top row of bank B
+    kit.pads[12].simultTargets = { kit.pads[0].note, -1, -1, -1 };
+
+    auto rt = buildRuntime (kit, &samples, nullptr, nullptr, false, 1 << 3);
+    CHECK (rt->pads[12].numLayers == 0 && rt->pads[28].numLayers == 0, "the top row is silent in every bank");
+    CHECK (rt->pads[0].numLayers == 1, "other rows still play");
+    CHECK (rt->padsForInput[(size_t) kit.pads[12].note].empty() && rt->padsForNote[(size_t) kit.pads[28].note].empty(),
+           "no note reaches a disabled pad");
+    CHECK (isRowDisabled (1 << 3, 15) && ! isRowDisabled (1 << 3, 11) && isRowDisabled (1, 16), "row of a pad index");
+
+    SamplerEngine engine;
+    engine.prepare (44100.0);
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, 1 << 3));
+    auto out = render (engine, { { 0, kit.pads[12].note, 127 } }, 0.3, 44100.0);
+    CHECK (rms (out.get (0, 0), 2000, 4000) < 1.0e-6, "hitting a disabled pad makes no sound");
+    out = render (engine, { { 0, kit.pads[0].note, 127 } }, 0.3, 44100.0);
+    CHECK (std::abs (freqAt (out, 500) - 200.0) < 3, "an enabled pad still plays");
+
+    Kit kg = kit;
+    kg.isKeygroupProgram = true;
+    rt = buildRuntime (kg, &samples, nullptr, nullptr, false, 0xf);
+    CHECK (rt->pads[12].numLayers == 1, "keygroup programs ignore disabled rows");
+}
+
 static void testPreview()
 {
     SECTION ("Library preview");
@@ -1785,6 +1816,7 @@ int main (int argc, char** argv)
     testFolderAndEdgeCases();
     testTriggerMap();
     testPreview();
+    testDisabledRows();
     testLibrary();
     testUserFiles();
     testRealFiles (realData);
