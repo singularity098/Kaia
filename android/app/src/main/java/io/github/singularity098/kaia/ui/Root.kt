@@ -166,7 +166,7 @@ private fun CompactLayout(tablet: Boolean) {
                     MidiAndStatus(Modifier.padding(vertical = 8.dp))
                 }
                 Panel.Edit -> PadEditor(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp), compact = !tablet)
-                Panel.Loop -> LoopScreen(Modifier.fillMaxSize().padding(top = 8.dp))
+                Panel.Loop -> LoopScreen(Modifier.fillMaxSize().padding(top = 8.dp), compact = !tablet)
                 Panel.Library -> LibraryScreen(Modifier.fillMaxSize().padding(top = 8.dp), wide = tablet)
                 Panel.Files -> FilesScreen(Modifier.fillMaxSize().padding(top = 8.dp))
                 else -> {}

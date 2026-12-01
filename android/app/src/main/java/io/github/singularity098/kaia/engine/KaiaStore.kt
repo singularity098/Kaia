@@ -104,6 +104,10 @@ object KaiaStore {
     }
 
     fun refreshAll() {
+        // The app has no row switches (they filter an e-drum kit's MIDI on the desktop): a session
+        // saved by an earlier version may still have rows off, which would leave pads silent.
+        val rows = Json.obj(Native.stateJson()).optInt("disabledRows")
+        if (rows != 0) for (r in 0 until 4) if ((rows shr r) and 1 != 0) Native.setRowDisabled(r, false)
         kit = KitInfo.from(Json.obj(Native.kitJson()))
         refreshState()
         refreshLoop()
@@ -154,11 +158,6 @@ object KaiaStore {
     fun editKit(vararg patch: Pair<String, Any?>) {
         Native.editKit(Json.patch(*patch))
         kit = KitInfo.from(Json.obj(Native.kitJson()))
-    }
-
-    fun setRowDisabled(row: Int, disabled: Boolean) {
-        Native.setRowDisabled(row, disabled)
-        refreshAll()
     }
 
     fun assignSamples(pad: Int, refs: List<String>, mode: Int = 0, layer: Int = 0) {

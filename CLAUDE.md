@@ -393,7 +393,11 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   restored at start on a background thread (like a host). Storage: `MANAGE_EXTERNAL_STORAGE`, so
   the library, Files tab and kits use plain paths (Kaia still never writes outside its folder).
 * Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), MIDI file drag
-  (Share instead).
+  (Share instead), row switches (owner's request: they're for e-drum MIDI; `KaiaStore.refreshAll()`
+  switches rows saved off by an older session back on). The pad grid fills its space (pads up to
+  1.5x as tall as wide). Loop tab: top bar (play, BPM, patterns; on phones the patterns get their
+  own row) plus a collapsible *Setup* panel (closed by default on phones); the cell canvas paints on
+  every drag, so scrolling is `BarNavigator` (page arrows over the labels + an overview strip).
 * Tests without a device: `app/src/test/cpp` builds libkaia for Linux (`KAIA_HOST_TEST`: Oboe/AMidi
   stubs, `NativeTest.pump/render`); Robolectric runs `EngineTest` and the Roborazzi screenshot
   tests against it (android/README.md). Run them after changing the bridge or the UI and look at the

@@ -10,18 +10,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +62,9 @@ fun BankBar(modifier: Modifier = Modifier) {
 }
 
 /**
- * The 4x4 pads of the shown bank, MPC layout (pad 1 bottom left), with the row switches on the left.
+ * The 4x4 pads of the shown bank, MPC layout (pad 1 bottom left). No row switches here: the
+ * desktop's are for filtering an e-drum kit's MIDI, which a phone doesn't need, so the pads take
+ * the whole space (and fill it: on a tall screen they are taller than wide).
  * Touches are handled for the whole grid at once: every finger plays its pad on touch-down, at a
  * velocity from where it lands (top = hardest), and dispatch is unbuffered so a hit doesn't wait
  * for the next frame. A long press opens the pad's menu.
@@ -75,59 +72,37 @@ fun BankBar(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalComposeUiApi::class)
 @SuppressLint("ClickableViewAccessibility")
 @Composable
-fun PadGrid(modifier: Modifier = Modifier, showRowSwitches: Boolean = true, onPadMenu: (Int) -> Unit) {
-    val c = Kaia.colors
+fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
     val kit = KaiaStore.kit
     val state = KaiaStore.state
     val view = LocalView.current
     val bank = state.selectedBank
-    val switches = showRowSwitches && !kit.keygroup
     var gridSize by remember { mutableStateOf(IntSize.Zero) }
     val touch = remember { TouchTracker() }
     val fixedVelocity = remember { KaiaStore.setting("touchVelocity", "position") == "full" }
 
     BoxWithConstraints(modifier) {
         val gap = 8.dp
-        val switchW = if (switches) 40.dp else 0.dp
-        val cell: Dp = min((maxWidth - switchW - gap * 3) / 4, (maxHeight - gap * 3) / 4)
-        val gridW = cell * 4 + gap * 3
-        Row(Modifier.align(Alignment.TopCenter).height(gridW)) {
-            if (switches) {
-                Column(Modifier.width(switchW).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                    for (row in 3 downTo 0) {
-                        val off = (state.disabledRows shr row) and 1 != 0
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                            Box(
-                                Modifier.size(28.dp).clip(CircleShape)
-                                    .background(if (off || c.gradient) c.panelRaised else c.accentDim)
-                                    .then(if (!off && c.gradient) Modifier.inkOutline(c, 14.dp) else Modifier)
-                                    .plainClickable { KaiaStore.setRowDisabled(row, !off) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Default.PowerSettingsNew, if (off) "Switch row on" else "Switch row off",
-                                     Modifier.size(16.dp), tint = if (off) c.textDim else c.accent)
-                            }
-                        }
-                    }
-                }
-            }
-            Box(
-                Modifier.size(gridW)
-                    .onSizeChanged { gridSize = it }
-                    .pointerInteropFilter { e ->
-                        touch.handle(e, gridSize, bank, kit.pads.size, fixedVelocity,
-                                     onDown = { view.requestUnbufferedDispatch(e) }, onLongPress = onPadMenu)
-                        true
-                    },
-            ) {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                    for (row in 3 downTo 0) {
-                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            for (col in 0 until 4) {
-                                val index = bank * 16 + row * 4 + col
-                                val pad = kit.pads.getOrNull(index)
-                                PadCell(pad, index, index == state.selectedPad, state.learnPad == index, Modifier.weight(1f).fillMaxSize())
-                            }
+        // square pads where the space is wide; up to 1.5 times as tall as wide where it's tall
+        val cellW: Dp = (maxWidth - gap * 3) / 4
+        val cellH: Dp = min((maxHeight - gap * 3) / 4, cellW * 1.5f)
+        val w = if (cellH < cellW) cellH else cellW
+        Box(
+            Modifier.align(Alignment.TopCenter).size(w * 4 + gap * 3, cellH * 4 + gap * 3)
+                .onSizeChanged { gridSize = it }
+                .pointerInteropFilter { e ->
+                    touch.handle(e, gridSize, bank, kit.pads.size, fixedVelocity,
+                                 onDown = { view.requestUnbufferedDispatch(e) }, onLongPress = onPadMenu)
+                    true
+                },
+        ) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                for (row in 3 downTo 0) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        for (col in 0 until 4) {
+                            val index = bank * 16 + row * 4 + col
+                            val pad = kit.pads.getOrNull(index)
+                            PadCell(pad, index, index == state.selectedPad, state.learnPad == index, Modifier.weight(1f).fillMaxSize())
                         }
                     }
                 }

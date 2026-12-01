@@ -77,8 +77,13 @@ sources), with a native Jetpack Compose interface:
   Loop tab can send its notes to a MIDI device too.
 * Audio goes out through AAudio in low-latency, exclusive mode where the device supports it; the
   buffer is 2 bursts by default (Settings: 1 to 4, with the measured output latency and dropouts).
-* The Loop tab's *Drag MIDI* becomes *Share*: send a pattern as a MIDI file to another app.
-* Not on Android: the 16 aux outputs (everything plays through the device's output) and DAW sync.
+* The Loop tab keeps play, BPM and the patterns on top; *Setup* opens the rest (swing, time, grid,
+  bars, output, templates, clear). On phones it starts closed so the grid gets the room. Scroll the
+  grid with the arrows above the pad names (a bar at a time) or tap/drag the bar strip next to them,
+  which shows every bar of the pattern, its hits and the part on screen.
+* The Loop tab's *Drag MIDI* becomes *Share MIDI*: send a pattern as a MIDI file to another app.
+* Not on Android: the 16 aux outputs (everything plays through the device's output), DAW sync and
+  the row switches (for filtering an e-drum kit's MIDI; the pads take their space).
 * Everything else (formats, drum module maps, presets, favourites, themes, the library and Files
   tab) works as on the desktop. The kit, loop and settings are kept between sessions.
 
