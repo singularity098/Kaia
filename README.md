@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Kaia is a fast, lightweight drum sampler that plays Akai MPC programs and expansions directly.** It is built for Linux first (VST3, LV2, CLAP and a standalone app), with Windows and macOS builds produced by CI.
+**Kaia is a fast, lightweight drum sampler that plays Akai MPC programs and expansions directly.** It is built for Linux first (VST3, LV2, CLAP and a standalone app), with Windows and macOS builds produced by CI, and as an **Android app** with the same engine and a native touch interface.
 
 ![Kaia](docs/editor.png)
 
@@ -53,6 +53,36 @@ Rescan plugins in your DAW. Requirements: x86-64 Linux with **glibc 2.35 or newe
 (Ubuntu 22.04+, Debian 12+, Mint 21+, Fedora 36+, Arch, openSUSE Tumbleweed, …) and the usual
 desktop libraries (FreeType, fontconfig, X11; ALSA/JACK/PipeWire for the standalone app).
 Open `Kaia Demo Kit.xpn` (included in the archive) to check that everything works.
+
+### Android
+
+Every push also builds `Kaia-<version>.apk` (Android 10 or newer; phones and tablets, arm64,
+32-bit ARM and x86_64): download it from the same *Build* run's *Artifacts*, unzip it and install the
+APK (allow your browser or file manager to install apps). On first start Kaia asks for access to all
+files, so it can read your expansions and samples where they are; it never writes there.
+
+<p><img src="docs/android-tablet.png" alt="Kaia on a tablet" width="640"> <img src="docs/android-phone.png" alt="Kaia on a phone" width="300"></p>
+
+The Android app runs the desktop's engine, loaders and processor unchanged (built from the same
+sources), with a native Jetpack Compose interface:
+
+* Tablets and landscape: the desktop's layout, pads on the left and the pad editor, Loop, Files,
+  Library, Programs or Settings on the right. Phones: one screen at a time with Pads, Pad (editor),
+  Loop, Library and Files at the bottom; tap the kit name for Programs, the gear for Settings.
+* Pads play on touch-down at a velocity from where you hit them (top = hardest; or always 127),
+  several fingers at once. A long press opens the pad's menu (samples, rename, MIDI Learn, mute,
+  solo, clear).
+* **MIDI**: every MIDI device Android sees is connected automatically (USB, e.g. an e-drum module
+  through an OTG adapter; Bluetooth MIDI once Android has connected it); switch devices off in Settings. The
+  Loop tab can send its notes to a MIDI device too.
+* Audio goes out through AAudio in low-latency, exclusive mode where the device supports it; the
+  buffer is 2 bursts by default (Settings: 1 to 4, with the measured output latency and dropouts).
+* The Loop tab's *Drag MIDI* becomes *Share*: send a pattern as a MIDI file to another app.
+* Not on Android: the 16 aux outputs (everything plays through the device's output) and DAW sync.
+* Everything else (formats, drum module maps, presets, favourites, themes, the library and Files
+  tab) works as on the desktop. The kit, loop and settings are kept between sessions.
+
+To build the APK yourself, see [android/README.md](android/README.md).
 
 ### Build from source
 
@@ -241,6 +271,8 @@ Settings, presets and the library index live in one folder:
 * Linux: `~/.config/kaia/` (or `$XDG_CONFIG_HOME/kaia/`)
 * macOS: `~/Library/Application Support/Kaia/`
 * Windows: `%APPDATA%\Kaia\`
+* Android: the app's private folder (`files/kaia/`, removed when the app is uninstalled); the
+  current session is kept there as `session.kaiastate`
 
 `settings.xml` (recent files, library and Files tab folders, drum module, learned notes, colours,
 loops, library view and fling),

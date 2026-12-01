@@ -7,7 +7,8 @@ Guidance for Claude (and other agents) working on this repository.
 Kaia is a drum sampler plugin (JUCE 9, C++20) that plays Akai MPC programs and expansions
 directly: `.xpm` (MPC 1.x/2.x XML and MPC 3.x gzip-JSON), `.xpn` expansions (zip, read in place),
 and `.pgm` (MPC500/1000/2500, MPC2000/2000XL, MPC3000 with `.SND` sounds). Formats: VST3, LV2,
-CLAP and Standalone on Linux (primary platform); VST3/CLAP/Standalone (+AU) on Windows/macOS via CI.
+CLAP and Standalone on Linux (primary platform); VST3/CLAP/Standalone (+AU) on Windows/macOS via CI;
+an Android app (`android/`, see "Android" below) running the same processor with a Compose UI.
 
 The owner built this to replace Kontakt Player for drum libraries because Kontakt crackled.
 **Glitch-free, low-CPU playback is the top priority.** Never regress real-time safety.
@@ -101,11 +102,13 @@ tools/
   make_demo_pack.py         generates "Kaia Demo Kit.xpn" (synthesized drums, safe to redistribute)
   sandbox-sysroot.sh        header-only sysroot for build machines without the distro -dev packages
   xatoms.c                  pre-registers X11 atoms so JUCE windows work on a bare Xvfb
+android/                   the Android app (Gradle; see "Android" below and android/README.md)
 cmake/glibc_compat.{h,c}    portable Linux build: glibc 2.35 baseline (see below)
 cmake/PatchJuce.cmake       Kaia's fixes to JUCE sources (MP3 decoder, X11 cursor, resizable editor window), applied after fetching JUCE
 packaging/install.sh        user/system install of the release archive (also `--from <build dir>`)
 build.sh                    one-command source build for users (`--deps`, `--install`)
-.github/workflows/build.yml CI: Linux (portable, ubuntu-22.04) + Windows + macOS, runs KaiaTests
+.github/workflows/build.yml CI: Linux (portable, ubuntu-22.04) + Windows + macOS, runs KaiaTests;
+                            android: signed Kaia-<version>.apk
 ```
 
 UI text: always use `uiFont (height, bold)`. It draws Jost 1.4x larger than the layout height (Jost
@@ -353,6 +356,48 @@ Plugin binaries (Linux, headless):
    (`Resources/Logo/kaia-app-icon-*.png`, used by install.sh), and `Kaia Demo Kit.xpn` from
    `tools/make_demo_pack.py`. The CI Linux job produces the same archive as an artifact.
 4. Re-run pluginval, clap-validator and the host test on the stripped, installed binaries.
+
+## Android
+
+`android/` is a Gradle project (AGP 8.9, Kotlin 2.1, Compose, minSdk 29, targetSdk 35). Packages are
+named `Kaia-<version>.apk` (version as for the desktop packages). Release signing comes from the repo
+secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; without them the debug key signs. Application id
+`io.github.singularity098.kaia` (don't change: updates need the same id and key).
+
+* Native (`app/src/main/cpp`): libkaia.so = `Source/` core + `PluginProcessor.cpp` built with
+  `KAIA_HEADLESS=1` (juce_audio_processors_headless, no GUI modules: the master volume is a plain
+  `AudioParameterFloat` saved in the same `PARAMS` XML as the plugin's APVTS, no editor, aux buses
+  off). JUCE module sources are compiled directly (JUCE's CMake API doesn't do Android) with
+  `JUCE_ANDROID=1` and the NDK's cpufeatures. Keep `PluginProcessor` changes behind `KAIA_HEADLESS`
+  only where the plugin needs something Android can't have; anything else is shared.
+* JUCE init: `Native.load()` loads the library (JUCE's `JNI_OnLoad` registers
+  `com.rmsl.juce.Java.initialiseJUCE`), then `Java.initialiseJUCE(context)`, then `Native.nativeInit`
+  creates `ScopedJuceInitialiser_GUI` on Android's main thread, which becomes JUCE's message thread
+  (timers, `callAsync`, change messages run on the main looper). All `Native` calls are main-thread
+  unless documented otherwise. `KAIA_CONFIG_DIR` = the app's `files/kaia`.
+* Audio: `AudioHost` (Oboe, LowLatency + Exclusive, float stereo, `Usage::Game`) calls
+  `processBlock` in blocks of at most 1024 with a preallocated buffer. MIDI from Kotlin's
+  `MidiReceiver` goes through `pushMidi` (a mutex among producers only) into an `AbstractFifo` that
+  the callback drains: nothing on the audio path allocates or locks. Loop MIDI out: the callback
+  pushes into `MidiOut`'s FIFO, a thread sends through AMidi. Disconnects reopen the stream.
+* UI: `KaiaStore` holds Compose state rebuilt from JSON (`JsonBridge`: kit, pad, state, loop) after
+  change messages and our own edits; edits go through JSON patches (`applyPadPatch` etc.). Per-frame
+  values come from `Native.poll` (int/float arrays) in one `withFrameNanos` loop and are only read in
+  draw phases (pad flashes, playhead) so playing never recomposes. Pads: one `pointerInteropFilter`
+  for the grid, `requestUnbufferedDispatch` on touch-down (no waiting for the next frame), velocity
+  from the touch's height. Layout: wide (>= 600dp and landscape) = desktop layout; else bottom nav.
+  Themes: `ui/theme/KaiaTheme.kt` copies `themes()` (same names, same token formulas); add a theme
+  to both.
+* The session (`getStateInformation`) is saved to `files/kaia/session.kaiastate` on pause and
+  restored at start on a background thread (like a host). Storage: `MANAGE_EXTERNAL_STORAGE`, so
+  the library, Files tab and kits use plain paths (Kaia still never writes outside its folder).
+* Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), MIDI file drag
+  (Share instead).
+* Tests without a device: `app/src/test/cpp` builds libkaia for Linux (`KAIA_HOST_TEST`: Oboe/AMidi
+  stubs, `NativeTest.pump/render`); Robolectric runs `EngineTest` and the Roborazzi screenshot
+  tests against it (android/README.md). Run them after changing the bridge or the UI and look at the
+  PNGs. The emulator needs KVM, which the agent sandbox doesn't have.
 
 ## Plugin identity (don't change casually: hosts key saved projects on these)
 

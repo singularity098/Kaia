@@ -123,3 +123,51 @@ jobs:
             build/Kaia_artefacts/Release/AU
             build/Kaia_artefacts/Release/CLAP
             build/Kaia_artefacts/Release/Standalone
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        shell: bash
+        # Android packages are named <App>-<version>.apk: a v* tag's version, or the project's
+        # version and the commit for builds between releases.
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(sed -n 's/^project(Kaia VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)-$(git rev-parse --short HEAD)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Signing key
+        # Release signing from the repository secrets; builds without them (forks) use the debug key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kaia-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/kaia-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "No signing key: the APK is signed with the debug key"
+          fi
+      - name: Build
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease -PkaiaVersion=${{ steps.version.outputs.version }} -PkaiaBuildNumber=${{ github.run_number }}
+      - name: Check the signature
+        run: $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs android/app/build/outputs/apk/release/Kaia-${{ steps.version.outputs.version }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kaia-${{ steps.version.outputs.version }}
+          path: android/app/build/outputs/apk/release/Kaia-${{ steps.version.outputs.version }}.apk

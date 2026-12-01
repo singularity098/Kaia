@@ -1,0 +1,217 @@
+#if ! KAIA_HOST_TEST
+#include "AudioHost.h"
+#include "MidiOut.h"
+#include <android/log.h>
+#include <thread>
+
+namespace kaia
+{
+
+AudioHost::AudioHost (KaiaProcessor& p, MidiOut& out) : processor (p), midiOut (out)
+{
+    numChannels = juce::jmax (2, processor.getTotalNumOutputChannels());
+    buffer.setSize (numChannels, kMaxBlock);
+    midi.ensureSize (8192);
+}
+
+AudioHost::~AudioHost()
+{
+    stop();
+}
+
+bool AudioHost::start()
+{
+    std::lock_guard<std::mutex> sl (streamLock);
+    if (stream != nullptr)
+        return true;
+    return openStream();
+}
+
+bool AudioHost::openStream()
+{
+    oboe::AudioStreamBuilder builder;
+    builder.setDirection (oboe::Direction::Output)
+           ->setPerformanceMode (oboe::PerformanceMode::LowLatency)
+           ->setSharingMode (oboe::SharingMode::Exclusive)
+           ->setFormat (oboe::AudioFormat::Float)
+           ->setChannelCount (oboe::ChannelCount::Stereo)
+           ->setUsage (oboe::Usage::Game)                // the lowest-latency path on most devices
+           ->setContentType (oboe::ContentType::Music)
+           ->setDataCallback (this)
+           ->setErrorCallback (this);
+
+    std::shared_ptr<oboe::AudioStream> s;
+    auto result = builder.openStream (s);
+    if (result != oboe::Result::OK)
+    {
+        // Some devices refuse exclusive mode: try shared
+        builder.setSharingMode (oboe::SharingMode::Shared);
+        result = builder.openStream (s);
+    }
+    if (result != oboe::Result::OK || s == nullptr)
+    {
+        __android_log_print (ANDROID_LOG_ERROR, "Kaia", "Could not open the audio stream: %s", oboe::convertToText (result));
+        return false;
+    }
+
+    s->setBufferSizeInFrames (s->getFramesPerBurst() * bufferBursts);
+
+    const auto rate = (double) s->getSampleRate();
+    processor.setRateAndBufferSizeDetails (rate, kMaxBlock);
+    processor.prepareToPlay (rate, kMaxBlock);
+
+    stream = s;
+    if (stream->requestStart() != oboe::Result::OK)
+    {
+        stream->close();
+        stream.reset();
+        return false;
+    }
+    return true;
+}
+
+void AudioHost::stop()
+{
+    std::lock_guard<std::mutex> sl (streamLock);
+    if (stream != nullptr)
+    {
+        stream->stop();
+        stream->close();
+        stream.reset();
+    }
+}
+
+void AudioHost::onErrorAfterClose (oboe::AudioStream*, oboe::Result error)
+{
+    // Headphones plugged in or out, a USB interface removed...: reopen on the new default device
+    if (error != oboe::Result::ErrorDisconnected)
+        return;
+    std::thread ([this]
+    {
+        std::lock_guard<std::mutex> sl (streamLock);
+        if (stream == nullptr)
+            return;           // stopped meanwhile
+        stream.reset();
+        openStream();
+    }).detach();
+}
+
+AudioHost::Info AudioHost::getInfo()
+{
+    std::lock_guard<std::mutex> sl (streamLock);
+    Info info;
+    if (stream == nullptr)
+        return info;
+    info.sampleRate = stream->getSampleRate();
+    info.framesPerBurst = stream->getFramesPerBurst();
+    info.bufferFrames = stream->getBufferSizeInFrames();
+    if (auto x = stream->getXRunCount())
+        info.xruns = x.value();
+    if (auto l = stream->calculateLatencyMillis())
+        info.latencyMs = l.value();
+    info.lowLatency = stream->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
+    info.aaudio = stream->getAudioApi() == oboe::AudioApi::AAudio;
+    return info;
+}
+
+//==============================================================================
+void AudioHost::pushMidi (const juce::uint8* data, int numBytes)
+{
+    std::lock_guard<std::mutex> sl (midiWriteLock);
+
+    // Splits a byte stream into channel messages (running status allowed); system messages are skipped
+    for (int i = 0; i < numBytes;)
+    {
+        auto b = data[i];
+        if (b >= 0xf8) { ++i; continue; }                      // realtime (clock, active sensing)
+        if (b >= 0xf0)                                         // sysex and other system messages
+        {
+            runningStatus = 0;
+            ++i;
+            while (i < numBytes && data[i] < 0x80)
+                ++i;
+            continue;
+        }
+
+        juce::uint8 status;
+        if (b & 0x80) { status = b; ++i; runningStatus = status; }
+        else if (runningStatus != 0) status = runningStatus;
+        else { ++i; continue; }
+
+        const auto type = status & 0xf0;
+        const int dataBytes = (type == 0xc0 || type == 0xd0) ? 1 : 2;
+        if (i + dataBytes > numBytes)
+            break;
+
+        MidiEvent e {};
+        e.bytes[0] = status;
+        for (int d = 0; d < dataBytes; ++d)
+            e.bytes[1 + d] = data[i + d] & 0x7f;
+        e.size = (juce::uint8) (1 + dataBytes);
+        i += dataBytes;
+
+        auto scope = midiFifo.write (1);
+        if (scope.blockSize1 + scope.blockSize2 == 0)
+            break;                                              // full: drop
+        midiEvents[(size_t) (scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)] = e;
+    }
+}
+
+void AudioHost::drainMidi()
+{
+    midi.clear();
+    auto ready = midiFifo.getNumReady();
+    if (ready <= 0)
+        return;
+    auto scope = midiFifo.read (ready);
+    auto add = [this] (int start, int size)
+    {
+        for (int k = 0; k < size; ++k)
+        {
+            auto& e = midiEvents[(size_t) (start + k)];
+            midi.addEvent (e.bytes, e.size, 0);                // zero latency: everything at the block start
+        }
+    };
+    add (scope.startIndex1, scope.blockSize1);
+    add (scope.startIndex2, scope.blockSize2);
+}
+
+oboe::DataCallbackResult AudioHost::onAudioReady (oboe::AudioStream* s, void* audioData, int32_t numFrames)
+{
+    auto* out = static_cast<float*> (audioData);
+    const int outChannels = s->getChannelCount();
+    drainMidi();
+
+    for (int done = 0; done < numFrames;)
+    {
+        const int n = juce::jmin (kMaxBlock, numFrames - done);
+        juce::AudioBuffer<float> block (buffer.getArrayOfWritePointers(), numChannels, n);
+        if (done > 0)
+            midi.clear();
+        processor.processBlock (block, midi);
+        midiOut.push (midi);                                   // the Loop tab's MIDI out
+
+        auto* l = block.getReadPointer (0);
+        auto* r = block.getReadPointer (1);
+        auto* dst = out + (size_t) done * (size_t) outChannels;
+        if (outChannels == 2)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                dst[2 * i] = l[i];
+                dst[2 * i + 1] = r[i];
+            }
+        }
+        else
+        {
+            for (int i = 0; i < n; ++i)
+                for (int c = 0; c < outChannels; ++c)
+                    dst[i * outChannels + c] = c == 0 ? l[i] : (c == 1 ? r[i] : 0.0f);
+        }
+        done += n;
+    }
+    return oboe::DataCallbackResult::Continue;
+}
+
+}
+#endif

@@ -1,6 +1,11 @@
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
+// KAIA_HEADLESS: the Android app runs this processor without JUCE's GUI modules (its UI is native)
+#if KAIA_HEADLESS
+ #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+#else
+ #include <juce_audio_processors/juce_audio_processors.h>
+#endif
 #include "Engine/SamplerEngine.h"
 #include "Formats/KitLoader.h"
 #include "Formats/Library.h"
@@ -27,7 +32,11 @@ public:
     using AudioProcessor::processBlock;
 
     juce::AudioProcessorEditor* createEditor() override;
+   #if KAIA_HEADLESS
+    bool hasEditor() const override                     { return false; }
+   #else
     bool hasEditor() const override                     { return true; }
+   #endif
 
     const juce::String getName() const override         { return "Kaia"; }
     bool acceptsMidi() const override                   { return true; }
@@ -49,7 +58,11 @@ public:
     const Kit& getKit() const noexcept                  { return kit; }
     SampleDataPtr getSample (const SampleRef& ref) const;
     SamplerEngine& getEngine() noexcept                 { return engine; }
+   #if ! KAIA_HEADLESS
     juce::AudioProcessorValueTreeState& getParameters() { return parameters; }
+   #endif
+    float getMasterVolumeDb() const noexcept;
+    void setMasterVolumeDb (float db);
 
     // .xpn, folder, program file or preset. `select`: program of the pack to load (default: the first).
     void openPack (const juce::File& fileOrFolder, const ProgramLocation& select = {});
@@ -151,11 +164,15 @@ private:
     void postToMessageThread (std::function<void()> fn);
     std::function<bool (float)> progressCallback (juce::uint32 generation);
 
-    static juce::AudioProcessorValueTreeState::ParameterLayout createParameters();
     static BusesProperties makeBuses();
 
+   #if KAIA_HEADLESS
+    juce::AudioParameterFloat* masterParameter = nullptr;   // owned by the processor
+   #else
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameters();
     juce::AudioProcessorValueTreeState parameters;
     std::atomic<float>* masterParam = nullptr;
+   #endif
     juce::SmoothedValue<float> masterGain;
 
     SamplerEngine engine;

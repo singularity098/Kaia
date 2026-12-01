@@ -1,0 +1,115 @@
+package io.github.singularity098.kaia.engine
+
+import android.media.midi.MidiDevice
+
+/**
+ * libkaia.so: the desktop's sampler engine, MPC loaders and processor, built for Android.
+ * Call from the main thread (JUCE's message thread) unless a function says otherwise.
+ */
+object Native {
+    init {
+        System.loadLibrary("kaia")
+    }
+
+    /** Loads libkaia (its JNI_OnLoad registers JUCE's com.rmsl.juce.Java.initialiseJUCE). */
+    fun load() {}
+
+    /** Events from native code (main thread): 1 = kit/state changed, 2 = library changed. */
+    @Volatile var listener: ((Int) -> Unit)? = null
+
+    @JvmStatic fun onEvent(what: Int) {
+        listener?.invoke(what)
+    }
+
+    @JvmStatic external fun nativeInit(configDir: String)
+    @JvmStatic external fun startAudio(): Boolean
+    @JvmStatic external fun stopAudio()
+    @JvmStatic external fun isAudioRunning(): Boolean
+    @JvmStatic external fun setBufferBursts(bursts: Int)
+    @JvmStatic external fun audioInfo(): String
+    @JvmStatic external fun panic()
+    @JvmStatic external fun saveState(): ByteArray
+    @JvmStatic external fun restoreState(data: ByteArray)
+
+    @JvmStatic external fun kitJson(): String
+    @JvmStatic external fun padJson(pad: Int): String
+    @JvmStatic external fun stateJson(): String
+    @JvmStatic external fun loopJson(): String
+    @JvmStatic external fun modulesJson(): String
+    @JvmStatic external fun templatesJson(): String
+    @JvmStatic external fun packImage(): ByteArray?
+    @JvmStatic external fun layerOverview(pad: Int, layer: Int): FloatArray?
+    @JvmStatic external fun poll(ints: IntArray, floats: FloatArray)
+
+    @JvmStatic external fun padDown(pad: Int, velocity: Int)
+    @JvmStatic external fun padUp(pad: Int)
+    @JvmStatic external fun select(pad: Int, bank: Int)
+    @JvmStatic external fun editPad(pad: Int, patch: String)
+    @JvmStatic external fun editLayer(pad: Int, layer: Int, patch: String)
+    @JvmStatic external fun editKit(patch: String)
+    @JvmStatic external fun setRowDisabled(row: Int, disabled: Boolean)
+    @JvmStatic external fun setPlayLoops(on: Boolean)
+    @JvmStatic external fun setMasterDb(db: Float)
+    @JvmStatic external fun newEmptyKit()
+
+    @JvmStatic external fun openPack(path: String, select: String)
+    @JvmStatic external fun loadProgramAt(index: Int)
+    @JvmStatic external fun stepProgram(delta: Int)
+    @JvmStatic external fun loadProgram(location: String)
+    @JvmStatic external fun relink(folder: String)
+    @JvmStatic external fun loadAudioFiles(paths: Array<String>)
+    @JvmStatic external fun assignSamples(pad: Int, refs: Array<String>, mode: Int, layer: Int)
+    @JvmStatic external fun importPad(pad: Int, location: String, sourcePad: Int): Boolean
+    @JvmStatic external fun previewSample(ref: String)
+    @JvmStatic external fun stopPreview()
+    @JvmStatic external fun previewProgramPad(location: String, sourcePad: Int)
+    /** Any thread. */
+    @JvmStatic external fun programPads(location: String): String
+
+    @JvmStatic external fun listPresets(): String
+    @JvmStatic external fun savePreset(name: String): String
+    @JvmStatic external fun loadPreset(path: String)
+    @JvmStatic external fun deletePreset(path: String): Boolean
+
+    @JvmStatic external fun startLearn(pad: Int)
+    @JvmStatic external fun cancelLearn()
+    @JvmStatic external fun selectModule(id: String): Boolean
+    @JvmStatic external fun setZoneNotes(zone: Int, notes: IntArray)
+    @JvmStatic external fun moveNoteToZone(note: Int, zone: Int)
+    @JvmStatic external fun removeZoneNote(note: Int, zone: Int)
+    @JvmStatic external fun resetModule()
+    @JvmStatic external fun setHiHatChoke(on: Boolean)
+    @JvmStatic external fun forgetLearned(pad: Int)
+    @JvmStatic external fun learnNote(note: Int, pad: Int)
+    @JvmStatic external fun saveCustomMap(name: String): String
+    @JvmStatic external fun deleteCustomMap(name: String): Boolean
+
+    @JvmStatic external fun editLoop(patch: String)
+    @JvmStatic external fun setLoopCell(pad: Int, step: Int, velocity: Int)
+    @JvmStatic external fun setLoopCellVelocity(pad: Int, step: Int, velocity: Int)
+    @JvmStatic external fun setLoopPlaying(play: Boolean)
+    @JvmStatic external fun applyLoopTemplate(index: Int)
+    @JvmStatic external fun writeLoopMidi(pattern: Int): String
+
+    /** MIDI threads. */
+    @JvmStatic external fun midiIn(data: ByteArray, offset: Int, count: Int)
+    @JvmStatic external fun openMidiOut(device: MidiDevice, port: Int): Boolean
+    @JvmStatic external fun closeMidiOut()
+
+    @JvmStatic external fun getSetting(key: String, fallback: String): String
+    @JvmStatic external fun setSetting(key: String, value: String)
+
+    @JvmStatic external fun libraryStatus(): String
+    @JvmStatic external fun setLibraryRoot(path: String)
+    @JvmStatic external fun rescanLibrary()
+    @JvmStatic external fun ensureLibraryScanned()
+    @JvmStatic external fun libraryPacks(): String
+    @JvmStatic external fun libraryPack(pack: Int): String
+    /** Any thread. */
+    @JvmStatic external fun librarySearch(query: String, favouritesOnly: Boolean, limit: Int): String
+    /** Any thread. */
+    @JvmStatic external fun packArtwork(path: String): ByteArray?
+    @JvmStatic external fun toggleFavourite(key: String): Boolean
+    @JvmStatic external fun isAudioFile(name: String): Boolean
+    @JvmStatic external fun isProgramFile(name: String): Boolean
+}

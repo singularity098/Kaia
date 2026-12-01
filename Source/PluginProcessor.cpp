@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
-#include "UI/PluginEditor.h"
+#if ! KAIA_HEADLESS
+ #include "UI/PluginEditor.h"
+#endif
 
 namespace kaia
 {
@@ -60,10 +62,14 @@ juce::AudioProcessor::BusesProperties KaiaProcessor::makeBuses()
 {
     // Aux outputs are off by default in VST3/standalone (hosts can enable them) and on in LV2/CLAP,
     // which can't switch outputs on later. Pads always play through Main unless routed elsewhere.
+   #if KAIA_HEADLESS
+    const bool auxOn = false;
+   #else
     auto wrapper = juce::PluginHostType::getPluginLoadedAs();
     bool auxOn = wrapper == juce::AudioProcessor::wrapperType_LV2
               || wrapper == juce::AudioProcessor::wrapperType_Unity
               || juce::String (juce::AudioProcessor::getWrapperTypeDescription (wrapper)).containsIgnoreCase ("clap");
+   #endif
 
     auto buses = BusesProperties().withOutput ("Main", juce::AudioChannelSet::stereo(), true);
     for (int i = 1; i <= kNumAuxOutputs; ++i)
@@ -71,22 +77,37 @@ juce::AudioProcessor::BusesProperties KaiaProcessor::makeBuses()
     return buses;
 }
 
+static std::unique_ptr<juce::AudioParameterFloat> makeMasterParameter()
+{
+    return std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "master", 1 }, "Master Volume",
+        juce::NormalisableRange<float> (-60.0f, 6.0f, 0.1f, 2.5f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("dB"));
+}
+
+#if ! KAIA_HEADLESS
 juce::AudioProcessorValueTreeState::ParameterLayout KaiaProcessor::createParameters()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    layout.add (std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { "master", 1 }, "Master Volume",
-        juce::NormalisableRange<float> (-60.0f, 6.0f, 0.1f, 2.5f), 0.0f,
-        juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    layout.add (makeMasterParameter());
     return layout;
 }
+#endif
 
 KaiaProcessor::KaiaProcessor()
     : AudioProcessor (makeBuses()),
+     #if ! KAIA_HEADLESS
       parameters (*this, nullptr, "PARAMS", createParameters()),
+     #endif
       alive (std::make_shared<std::atomic<bool>> (true))
 {
+   #if KAIA_HEADLESS
+    auto master = makeMasterParameter();
+    masterParameter = master.get();
+    addParameter (master.release());
+   #else
     masterParam = parameters.getRawParameterValue ("master");
+   #endif
     kit = Kit::makeEmpty();
     triggers = defaultTriggerMap();
     playLoops = settings->get().getBoolValue ("playLoops", false);
@@ -120,7 +141,7 @@ void KaiaProcessor::prepareToPlay (double sampleRate, int)
     }
     engine.prepare (sampleRate);
     masterGain.reset (sampleRate, 0.02);
-    masterGain.setCurrentAndTargetValue ((float) dbToGain (masterParam->load()));
+    masterGain.setCurrentAndTargetValue ((float) dbToGain (getMasterVolumeDb()));
 }
 
 void KaiaProcessor::releaseResources() {}
@@ -196,7 +217,7 @@ void KaiaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     midi.clear();
     engine.writeLoopMidi (midi);
 
-    masterGain.setTargetValue ((float) dbToGain (masterParam->load()));
+    masterGain.setTargetValue ((float) dbToGain (getMasterVolumeDb()));
     if (masterGain.isSmoothing())
     {
         for (int s = 0; s < numSamples; ++s)
@@ -215,7 +236,30 @@ void KaiaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 //==============================================================================
 juce::AudioProcessorEditor* KaiaProcessor::createEditor()
 {
+   #if KAIA_HEADLESS
+    return nullptr;
+   #else
     return new KaiaEditor (*this);
+   #endif
+}
+
+float KaiaProcessor::getMasterVolumeDb() const noexcept
+{
+   #if KAIA_HEADLESS
+    return masterParameter->get();
+   #else
+    return masterParam->load();
+   #endif
+}
+
+void KaiaProcessor::setMasterVolumeDb (float db)
+{
+   #if KAIA_HEADLESS
+    auto* param = masterParameter;
+   #else
+    auto* param = parameters.getParameter ("master");
+   #endif
+    param->setValueNotifyingHost (param->convertTo0to1 (juce::jlimit (-60.0f, 6.0f, db)));
 }
 
 SampleDataPtr KaiaProcessor::getSample (const SampleRef& ref) const
@@ -991,8 +1035,18 @@ void KaiaProcessor::getStateInformation (juce::MemoryBlock& destData)
             state.addChildElement (kitXml.release());
     }
 
+   #if KAIA_HEADLESS
+    // The same layout as the plugin's AudioProcessorValueTreeState
+    {
+        auto* params = state.createNewChildElement ("PARAMS");
+        auto* p = params->createNewChildElement ("PARAM");
+        p->setAttribute ("id", "master");
+        p->setAttribute ("value", (double) getMasterVolumeDb());
+    }
+   #else
     if (auto params = parameters.copyState().createXml())
         state.addChildElement (params.release());
+   #endif
 
     {
         juce::String loopXml;
@@ -1026,8 +1080,15 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName ("KaiaState"))
         return;
 
+   #if KAIA_HEADLESS
+    if (auto* params = xml->getChildByName ("PARAMS"))
+        for (auto* p : params->getChildWithTagNameIterator ("PARAM"))
+            if (p->getStringAttribute ("id") == "master")
+                setMasterVolumeDb ((float) p->getDoubleAttribute ("value", 0.0));
+   #else
     if (auto* params = xml->getChildByName (parameters.state.getType()))
         parameters.replaceState (juce::ValueTree::fromXml (*params));
+   #endif
 
     auto savedPad  = xml->getIntAttribute ("selectedPad", 0);
     auto savedBank = xml->getIntAttribute ("selectedBank", 0);
