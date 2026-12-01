@@ -47,7 +47,7 @@ object Native {
     @JvmStatic external fun editPad(pad: Int, patch: String)
     @JvmStatic external fun editLayer(pad: Int, layer: Int, patch: String)
     @JvmStatic external fun editKit(patch: String)
-    @JvmStatic external fun setRowDisabled(row: Int, disabled: Boolean)
+    @JvmStatic external fun enableAllPads()
     @JvmStatic external fun setPlayLoops(on: Boolean)
     @JvmStatic external fun setMasterDb(db: Float)
     @JvmStatic external fun newEmptyKit()

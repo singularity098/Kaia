@@ -345,7 +345,7 @@ void KaiaProcessor::applyLoop()
 
 void KaiaProcessor::rebuildRuntime()
 {
-    engine.setRuntime (buildRuntime (kit, &samples, &triggers, preview.get(), playLoops, disabledRows.load()));
+    engine.setRuntime (buildRuntime (kit, &samples, &triggers, preview.get(), playLoops, getDisabledPads()));
     inputTable = triggers.resolve (kit);
     stateDirty = true;
     sendChangeMessage();
@@ -396,16 +396,65 @@ void KaiaProcessor::setPlayLoops (bool shouldPlayLoops)
     rebuildRuntime();
 }
 
-void KaiaProcessor::setRowDisabled (int row, bool disabled)
+PadMask KaiaProcessor::getDisabledPads() const noexcept
 {
-    if (row < 0 || row >= kPadsPerBank / 4)
+    PadMask mask;
+    for (size_t w = 0; w < disabledPadBits.size(); ++w)
+    {
+        auto bits = disabledPadBits[w].load();
+        for (size_t b = 0; b < 64; ++b)
+            if ((bits >> b) & 1)
+                mask.set (w * 64 + b);
+    }
+    return mask;
+}
+
+void KaiaProcessor::setDisabledPads (const PadMask& pads)
+{
+    if (pads == getDisabledPads())
         return;
-    auto rows = disabledRows.load();
-    auto newRows = disabled ? (rows | (1 << row)) : (rows & ~(1 << row));
-    if (newRows == rows)
-        return;
-    disabledRows = newRows;
+    storeDisabledPads (pads);
     rebuildRuntime();
+}
+
+void KaiaProcessor::storeDisabledPads (const PadMask& pads) noexcept
+{
+    for (size_t w = 0; w < disabledPadBits.size(); ++w)
+    {
+        juce::uint64 bits = 0;
+        for (size_t b = 0; b < 64; ++b)
+            if (pads.test (w * 64 + b))
+                bits |= (juce::uint64) 1 << b;
+        disabledPadBits[w] = bits;
+    }
+}
+
+void KaiaProcessor::setPadDisabled (int padIndex, bool disabled)
+{
+    if (padIndex < 0 || padIndex >= kMaxPads)
+        return;
+    auto pads = getDisabledPads();
+    pads.set ((size_t) padIndex, disabled);
+    setDisabledPads (pads);
+}
+
+void KaiaProcessor::setRowDisabled (int bank, int row, bool disabled)
+{
+    if (bank < 0 || bank >= kNumBanks || row < 0 || row >= kPadsPerBank / 4)
+        return;
+    auto pads = getDisabledPads();
+    for (int i = 0; i < 4; ++i)
+        pads.set ((size_t) (bank * kPadsPerBank + row * 4 + i), disabled);
+    setDisabledPads (pads);
+}
+
+bool KaiaProcessor::isRowDisabled (int bank, int row) const noexcept
+{
+    auto pads = getDisabledPads();
+    for (int i = 0; i < 4; ++i)
+        if (! isPadInMask (pads, bank * kPadsPerBank + row * 4 + i))
+            return false;
+    return true;
 }
 
 std::vector<int> KaiaProcessor::getInputNotesForPad (int padIndex) const
@@ -1016,7 +1065,7 @@ void KaiaProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setAttribute ("selectedBank", selectedBank);
     state.setAttribute ("editorWidth", editorWidth.load());
     state.setAttribute ("editorHeight", editorHeight.load());
-    state.setAttribute ("disabledRows", disabledRows.load());
+    state.setAttribute ("disabledPads", padMaskToString (getDisabledPads()));
 
     if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
          && juce::MessageManager::getInstance()->isThisTheMessageThread())
@@ -1095,7 +1144,15 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     editorWidth = xml->getIntAttribute ("editorWidth", editorWidth.load());
     editorHeight = xml->getIntAttribute ("editorHeight", editorHeight.load());
     auto pack      = xml->getStringAttribute ("pack");
-    disabledRows = xml->getIntAttribute ("disabledRows", 0) & 0xf;
+    {
+        // Earlier versions switched whole rows off in every bank (bit r = row r)
+        PadMask disabled;
+        if (xml->hasAttribute ("disabledPads"))
+            disabled = padMaskFromString (xml->getStringAttribute ("disabledPads"));
+        else
+            disabled = padMaskFromRows (xml->getIntAttribute ("disabledRows", 0));
+        storeDisabledPads (disabled);
+    }
 
     // The loop: projects without one keep the instance's. The engine takes it right away (lock-free),
     // the model on the message thread. A synced loop that was playing plays again with the host's
@@ -1143,7 +1200,7 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto result = KitLoader::reloadKit (Kit::fromXml (*kitXml));
     if (juce::SystemStats::getEnvironmentVariable ("KAIA_DEBUG", {}).isNotEmpty())
         std::cerr << "[Kaia] setState: kit " << result.kit.name << " samples=" << result.samples.size() << " counted=" << result.kit.countSamples() << " missing=" << result.kit.countMissing() << " warnings=" << result.warnings.joinIntoString ("; ") << std::endl;
-    engine.setRuntime (buildRuntime (result.kit, &result.samples, &restoredTriggers, nullptr, playLoops, disabledRows.load()));
+    engine.setRuntime (buildRuntime (result.kit, &result.samples, &restoredTriggers, nullptr, playLoops, getDisabledPads()));
 
     auto apply = [this, result = std::move (result), savedPad, savedBank, pack, restoredTriggers]() mutable
     {

@@ -89,8 +89,10 @@ Tests/
   HostTest.cpp              KaiaHostTest: loads the *built* VST3/LV2 binary like a DAW and checks audio
   UiSnapshot.cpp            KaiaUiSnapshot: renders the real editor to PNG (docs/editor.png, loop.png; also
                             library.png/library-favourites.png/library-tiles.png/files.png/settings.png/
-                            settings-themes.png when given a library; KAIA_SNAPSHOT_DISABLED_ROWS=<bits> switches pad rows off
+                            settings-themes.png when given a library
                             folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>;
+                            KAIA_SNAPSHOT_DISABLED_PADS=<indices> switches pads off,
+                            KAIA_SNAPSHOT_PAD_SWITCH=1 adds pads-switch.png (on/off mode);
                             KAIA_SNAPSHOT_THEMES=1 adds the editor in every theme, plain and with the pad
                             tint: theme-NN-<name>[-tint].png)
   Fuzz/                     libFuzzer targets (KAIA_BUILD_FUZZERS, clang): Xpm, Pgm, Snd, Audio, Xpn;
@@ -174,11 +176,16 @@ braces on their own line).
 * Pads started by the same note event never choke each other (`eventFirstSerial`): a note may play
   several pads (open hi-hat = A08 + A04). Simult targets carry the original input note, so the
   same note-off releases them.
-* Row switches (`PadGrid::RowToggle`, left of the pads): `KaiaProcessor::disabledRows`, bit r =
-  row r of every bank (row 0 = pads 1-4, bottom). `buildRuntime (..., disabledRows)` gives those
-  pads no layers, so no input note, audition or simult target reaches them; keygroup programs
-  ignore it (switches hidden). Instance state: kept across kit loads, saved in `KaiaState`
-  (`disabledRows` attribute), not in presets or shared settings.
+* Pad on/off (owner's design, 2026-12-01): the power button above pad 16 (`PadGrid::switchButton`)
+  enters on/off mode (`PadGrid::switchMode`, UI only): taps switch pads instead of playing them,
+  each pad shows a power symbol, and row switches (`rowToggles`, right of the pads; room for them
+  is always kept so the pads don't move) switch the 4 pads of that row in the shown bank. Leaving
+  the mode keeps pads off. `KaiaProcessor` keeps a `PadMask` (std::bitset per pad index, stored in
+  atomics); `buildRuntime (..., disabledPads)` gives those pads no layers, so no input note,
+  audition or simult target reaches them; keygroup programs ignore it (button hidden). Instance
+  state: kept across kit loads, saved in `KaiaState` (`disabledPads` = comma-separated pad indices),
+  not in presets or shared settings. The first version's `disabledRows` attribute (bit r = row r of
+  every bank) still loads (`padMaskFromRows`).
 * Loop tab: `KaiaProcessor::loop` (message thread) -> `editLoop()` -> `engine.setLoop
   (LoopRuntime::build (loop))`, its own atomic `pendingLoop`; the audio thread swaps it in and hands
   the old one back through `loopGarbageFifo` (freed in `collectGarbage()`). Play/sync/BPM are
@@ -204,7 +211,7 @@ braces on their own line).
   `producesMidi()`; LV2 port indices don't change). Dragged clips use the same notes
   (`getPadOutputNotes()`, `writeLoopMidiFile()` into `midi/`, then
   `performExternalDragDropOfFiles`).
-  Instance state like the row switches: kept across kit loads, saved in `KaiaState` (`<Loop>` with
+  Instance state like the disabled pads: kept across kit loads, saved in `KaiaState` (`<Loop>` with
   `<Pattern index bars hits>` children and `playing`; only a synced loop resumes playing on restore;
   the first version's `bars`/`hits` attributes on `<Loop>` load into pattern 1), not in presets.
 * Sample loops are only honoured when the shared setting `playLoops` is on (off by default);
@@ -393,8 +400,8 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   restored at start on a background thread (like a host). Storage: `MANAGE_EXTERNAL_STORAGE`, so
   the library, Files tab and kits use plain paths (Kaia still never writes outside its folder).
 * Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), MIDI file drag
-  (Share instead), row switches (owner's request: they're for e-drum MIDI; `KaiaStore.refreshAll()`
-  switches rows saved off by an older session back on). The pad grid fills its space (pads up to
+  (Share instead), pad on/off (owner's request: it's for e-drum MIDI; `KaiaStore.refreshAll()`
+  switches pads saved off by a desktop session back on, `Native.enableAllPads`). The pad grid fills its space (pads up to
   1.5x as tall as wide). Loop tab: top bar (play, BPM, patterns; on phones the patterns get their
   own row) plus a collapsible *Setup* panel (closed by default on phones); the cell canvas paints on
   every drag, so scrolling is `BarNavigator` (page arrows over the labels + an overview strip).

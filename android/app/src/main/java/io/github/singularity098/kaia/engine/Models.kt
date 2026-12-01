@@ -126,7 +126,7 @@ data class TriggerMapInfo(
 data class AppState(
     val status: String = "", val statusError: Boolean = false, val warnings: List<String> = emptyList(),
     val loading: Boolean = false, val selectedPad: Int = 0, val selectedBank: Int = 0,
-    val disabledRows: Int = 0, val playLoops: Boolean = false, val masterDb: Float = 0f, val learnPad: Int = -1,
+    val anyPadDisabled: Boolean = false, val playLoops: Boolean = false, val masterDb: Float = 0f, val learnPad: Int = -1,
     val packFile: String = "", val pack: PackSummary = PackSummary(),
     val programs: List<ProgramEntry> = emptyList(), val currentProgram: Int = -1,
     val triggers: TriggerMapInfo = TriggerMapInfo(),
@@ -135,7 +135,7 @@ data class AppState(
         fun from(o: JSONObject) = AppState(
             o.optString("status"), o.optBoolean("statusError"), o.optJSONArray("warnings").strings(),
             o.optBoolean("loading"), o.optInt("selectedPad"), o.optInt("selectedBank"),
-            o.optInt("disabledRows"), o.optBoolean("playLoops"), o.optDouble("masterDb").toFloat(), o.optInt("learnPad", -1),
+            o.optBoolean("anyPadDisabled"), o.optBoolean("playLoops"), o.optDouble("masterDb").toFloat(), o.optInt("learnPad", -1),
             o.optString("packFile"),
             o.optJSONObject("pack")?.let {
                 PackSummary(it.optString("title"), it.optString("manufacturer"), it.optString("description"),

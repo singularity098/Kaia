@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 #include <array>
+#include <bitset>
 #include <vector>
 
 namespace kaia
@@ -12,6 +13,37 @@ constexpr int kPadsPerBank   = 16;
 constexpr int kNumBanks      = kMaxPads / kPadsPerBank;
 constexpr int kMaxLayers     = 8;     // MPC 3.4+ allows 8 layers per pad/keygroup
 constexpr int kNumAuxOutputs = 16;    // stereo aux outputs besides the main output
+
+using PadMask = std::bitset<kMaxPads>;   // one bit per pad (pad index)
+
+// As text for the plugin state: the pad indices, comma-separated ("" = none)
+inline juce::String padMaskToString (const PadMask& mask)
+{
+    juce::StringArray list;
+    for (int i = 0; i < kMaxPads; ++i)
+        if (mask.test ((size_t) i))
+            list.add (juce::String (i));
+    return list.joinIntoString (",");
+}
+
+inline PadMask padMaskFromString (const juce::String& text)
+{
+    PadMask mask;
+    for (auto& t : juce::StringArray::fromTokens (text, ",", ""))
+        if (t.trim().containsOnly ("0123456789") && t.trim().isNotEmpty())
+            if (auto i = t.trim().getIntValue(); i >= 0 && i < kMaxPads)
+                mask.set ((size_t) i);
+    return mask;
+}
+
+// The first version's row switches (bit r = row r, pads 4r+1..4r+4, of every bank)
+inline PadMask padMaskFromRows (int rows)
+{
+    PadMask mask;
+    for (int i = 0; i < kMaxPads; ++i)
+        mask.set ((size_t) i, ((rows >> ((i % kPadsPerBank) / 4)) & 1) != 0);
+    return mask;
+}
 
 enum class TriggerMode : int { OneShot = 0, NoteOn = 1, NoteOff = 2 };
 enum class LayerMode   : int { Velocity = 0, Cycle = 1, Random = 2 };

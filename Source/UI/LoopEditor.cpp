@@ -123,12 +123,12 @@ public:
             g.fillRect (columnBounds (playStep).withHeight (3));
         }
 
-        auto disabledRows = owner.processor.getDisabledRows();
+        auto disabledPads = owner.processor.getDisabledPads();
         for (int row = 0; row < kPadsPerBank; ++row)
         {
             auto pad = owner.rowToPad (row);
             auto loaded = pad < (int) kit.pads.size() && ! kit.pads[(size_t) pad].layers.empty();
-            auto rowOff = ! kit.isKeygroupProgram && isRowDisabled (disabledRows, pad);
+            auto rowOff = ! kit.isKeygroupProgram && isPadInMask (disabledPads, pad);
             auto rowAlpha = rowOff ? 0.35f : 1.0f;
 
             for (int s = firstStep; s <= endStep; ++s)
@@ -171,6 +171,17 @@ public:
         }
 
         paintLane (g, l, firstStep, endStep);
+
+        // Beat lines: thin and faint, between the cells (a beat can fall inside a step with triplet grids)
+        g.setColour (Colours::textDim.withAlpha (0.3f));
+        for (auto beat = (firstStep * stepTicks) / beatTicks; beat * beatTicks <= (endStep + 1) * stepTicks; ++beat)
+        {
+            auto tick = beat * beatTicks;
+            if (tick % barTicks == 0)
+                continue;
+            auto x = (float) tick / (float) stepTicks * (float) cellWidth;
+            g.fillRect (juce::Rectangle<float> (x - 0.5f, (float) kRulerHeight, 1.0f, (float) (getHeight() - kRulerHeight)));
+        }
 
         // Bar lines
         g.setColour (Colours::outline.brighter (0.4f));
@@ -331,7 +342,7 @@ public:
     {
         auto& kit = owner.processor.getKit();
         auto& loop = owner.processor.getLoop();
-        auto disabledRows = owner.processor.getDisabledRows();
+        auto disabledPads = owner.processor.getDisabledPads();
         const GridLayout l (getHeight());
 
         // The bank shown, and the other banks this pattern plays
@@ -361,7 +372,7 @@ public:
             auto y0 = (float) l.rowTop (row), y1 = (float) l.rowTop (row + 1);
             auto r = juce::Rectangle<float> (0.0f, y0, (float) getWidth() - 4.0f, y1 - y0).reduced (0.0f, 1.5f);
             auto loaded = pad < (int) kit.pads.size() && ! kit.pads[(size_t) pad].layers.empty();
-            auto rowOff = ! kit.isKeygroupProgram && isRowDisabled (disabledRows, pad);
+            auto rowOff = ! kit.isKeygroupProgram && isPadInMask (disabledPads, pad);
             auto selected = pad == owner.processor.selectedPad;
 
             g.setColour (selected ? Colours::panelRaised.brighter (0.08f) : Colours::panelRaised);

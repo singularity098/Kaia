@@ -249,7 +249,7 @@ juce::var state (const KaiaProcessor& p)
     o->setProperty ("loading", p.isLoading());
     o->setProperty ("selectedPad", p.selectedPad);
     o->setProperty ("selectedBank", p.selectedBank);
-    o->setProperty ("disabledRows", p.getDisabledRows());
+    o->setProperty ("anyPadDisabled", p.getDisabledPads().any());
     o->setProperty ("playLoops", p.getPlayLoops());
     o->setProperty ("masterDb", p.getMasterVolumeDb());
     o->setProperty ("learnPad", p.getMidiLearnPad());

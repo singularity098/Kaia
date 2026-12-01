@@ -17,6 +17,11 @@ public:
     int padIndexAt (juce::Point<int> positionInGrid) const;
     void setDropHighlight (int padIndex);
 
+    // On/off mode: tapping a pad switches it off or on instead of playing it, and row switches
+    // appear right of the pads
+    void setSwitchMode (bool shouldSwitch);
+    bool isInSwitchMode() const noexcept   { return switchMode; }
+
     std::function<void (int pad)> onPadSelected;
     std::function<void (int pad, juce::Point<int> screenPos)> onPadMenu;
     std::function<bool (const juce::var&)> isInterestedInDrag;               // library drags
@@ -27,7 +32,7 @@ public:
 
 private:
     class PadButton;
-    class RowToggle;
+    class PowerButton;
 
     void timerCallback() override;
     int numBanks() const;
@@ -36,7 +41,9 @@ private:
     KaiaProcessor& processor;
     juce::OwnedArray<juce::TextButton> bankButtons;
     juce::OwnedArray<PadButton> pads;
-    juce::OwnedArray<RowToggle> rowToggles;
+    std::unique_ptr<PowerButton> switchButton;     // above pad 16: enters/leaves the on/off mode
+    juce::OwnedArray<PowerButton> rowToggles;      // one per row, right of the pads (on/off mode only)
+    bool switchMode = false;
     std::array<juce::uint32, kMaxPads> lastHits {};
     int dropHighlight = -1;
     int shownLearnPad = -1;

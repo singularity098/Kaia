@@ -1468,26 +1468,26 @@ static void testTriggerMap()
     CHECK (std::abs (freqAt (out, 500) - 200.0) < 3, "program note 37 still plays A01 without a module");
 }
 
-static void testDisabledRows()
+static void testDisabledPads()
 {
-    SECTION ("Disabled pad rows");
+    SECTION ("Disabled pads");
     auto kit = Kit::makeEmpty();
     SampleMap samples;
-    addTonePad (kit, samples, 0, 200.0, 0.5);    // A01, bottom row
-    addTonePad (kit, samples, 12, 400.0, 0.5);   // A13, top row
-    addTonePad (kit, samples, 28, 600.0, 0.5);   // B13, top row of bank B
+    addTonePad (kit, samples, 0, 200.0, 0.5);    // A01
+    addTonePad (kit, samples, 12, 400.0, 0.5);   // A13
+    addTonePad (kit, samples, 28, 600.0, 0.5);   // B13
     kit.pads[12].simultTargets = { kit.pads[0].note, -1, -1, -1 };
 
-    auto rt = buildRuntime (kit, &samples, nullptr, nullptr, false, 1 << 3);
-    CHECK (rt->pads[12].numLayers == 0 && rt->pads[28].numLayers == 0, "the top row is silent in every bank");
-    CHECK (rt->pads[0].numLayers == 1, "other rows still play");
-    CHECK (rt->padsForInput[(size_t) kit.pads[12].note].empty() && rt->padsForNote[(size_t) kit.pads[28].note].empty(),
-           "no note reaches a disabled pad");
-    CHECK (isRowDisabled (1 << 3, 15) && ! isRowDisabled (1 << 3, 11) && isRowDisabled (1, 16), "row of a pad index");
+    PadMask off;
+    off.set (12);
+    auto rt = buildRuntime (kit, &samples, nullptr, nullptr, false, off);
+    CHECK (rt->pads[12].numLayers == 0, "a disabled pad is silent");
+    CHECK (rt->pads[0].numLayers == 1 && rt->pads[28].numLayers == 1, "other pads (and the same pad in other banks) still play");
+    CHECK (rt->padsForInput[(size_t) kit.pads[12].note].empty(), "no note reaches a disabled pad");
 
     SamplerEngine engine;
     engine.prepare (44100.0);
-    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, 1 << 3));
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, off));
     auto out = render (engine, { { 0, kit.pads[12].note, 127 } }, 0.3, 44100.0);
     CHECK (rms (out.get (0, 0), 2000, 4000) < 1.0e-6, "hitting a disabled pad makes no sound");
     out = render (engine, { { 0, kit.pads[0].note, 127 } }, 0.3, 44100.0);
@@ -1495,8 +1495,17 @@ static void testDisabledRows()
 
     Kit kg = kit;
     kg.isKeygroupProgram = true;
-    rt = buildRuntime (kg, &samples, nullptr, nullptr, false, 0xf);
-    CHECK (rt->pads[12].numLayers == 1, "keygroup programs ignore disabled rows");
+    rt = buildRuntime (kg, &samples, nullptr, nullptr, false, PadMask().set());
+    CHECK (rt->pads[12].numLayers == 1, "keygroup programs ignore disabled pads");
+
+    PadMask m;
+    m.set (0).set (63).set (64).set (127);
+    CHECK (padMaskFromString (padMaskToString (m)) == m && padMaskToString ({}).isEmpty()
+           && padMaskFromString ("3, x, 200,-1").count() == 1, "pad mask text round trip");
+
+    auto rows = padMaskFromRows (1 << 3);
+    CHECK (rows.count() == 32 && rows.test (12) && rows.test (15) && rows.test (127) && ! rows.test (11) && ! rows.test (16),
+           "old projects' row switches: that row in every bank");
 }
 
 // First sample at or after `from` where the main output isn't silent, -1 if none
@@ -2323,7 +2332,7 @@ int main (int argc, char** argv)
     testFolderAndEdgeCases();
     testTriggerMap();
     testPreview();
-    testDisabledRows();
+    testDisabledPads();
     testLoop();
     testLoopFeatures();
     testLibrary();

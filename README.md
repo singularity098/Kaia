@@ -83,7 +83,7 @@ sources), with a native Jetpack Compose interface:
   which shows every bar of the pattern, its hits and the part on screen.
 * The Loop tab's *Drag MIDI* becomes *Share MIDI*: send a pattern as a MIDI file to another app.
 * Not on Android: the 16 aux outputs (everything plays through the device's output), DAW sync and
-  the row switches (for filtering an e-drum kit's MIDI; the pads take their space).
+  the pad on/off switches (for filtering an e-drum kit's MIDI; the pads take their space).
 * Everything else (formats, drum module maps, presets, favourites, themes, the library and Files
   tab) works as on the desktop. The kit, loop and settings are kept between sessions.
 
@@ -129,11 +129,12 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   keys to switch kits. `<` and `>` step through them.
 * **Pads**: click to play (higher on the pad = harder hit). Right-click for load/copy/paste/clear.
   Drop audio files on a pad to replace its sample; several files become round-robin layers.
-* **Row switches** (the power buttons left of the pads) silence a whole row of pads, in every
-  bank: the top one turns off A13–A16 (and B13–B16, ...). The pads grey out and ignore MIDI.
-  The switches stay as they are when you load other kits and are saved with the DAW project
-  (not with presets), so Kaia can play just the kick, snare and hi-hat of every kit on top of
-  another drum instrument.
+* **Switching pads off**: the power button above pad 16 enters on/off mode. Tap pads to switch
+  them off or on; the power buttons that appear right of the pads switch a whole row of the shown
+  bank. Press the power button above the pads again to play them again. Pads that are off grey out
+  and ignore MIDI. They stay off when you load other kits and are saved with the DAW project (not
+  with presets), so Kaia can play just the kick, snare and hi-hat of every kit on top of another
+  drum instrument.
 * **Pad editor**: level, pan, tune, velocity sensitivity, envelope, filter, trigger mode, layer
   mode, choke group, output and mono/poly, plus per-layer velocity range, level, tuning, pan and
   reverse. Double-click a layer to replace its sample.
@@ -145,6 +146,7 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   bottom; pick another bank with the bank buttons). Click a step to light it (a hit), click it again
   to clear it, drag across steps to paint or erase several; right-click (or shift-click) a step for
   an accent. Click a row's name to hear and select the pad; right-click it to clear the row.
+  Faint lines mark the beats, stronger ones the bars.
   **Velocity**: the lane under the grid shows the velocities of the selected pad's hits; click or
   drag in it to set them (dragging across steps draws a ramp).
   *Time* sets the time signature, *Grid* the step length (1/4, 1/8, 1/16, 1/32 and their triplets),
@@ -164,7 +166,7 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   With **Sync to DAW** on, the loop plays while the DAW's transport runs, at its tempo and lined up
   with its bars (Play arms it; in the standalone app, which has no transport, it simply runs at the
   BPM set here). With Sync off it runs at its own **BPM** from the moment you press Play. The loop
-  plays the pads directly (row switches still silence them, chokes work as usual), keeps playing
+  plays the pads directly (pads switched off stay silent, chokes work as usual), keeps playing
   when you load other kits, and is saved with the DAW project. *Stop* in the footer stops it too.
   **MIDI**: click *Drag MIDI* to choose what the loop plays: the pads, the pads and MIDI out, or
   MIDI out only (the button is lit while it sends MIDI). MIDI out is on channel 10, with the notes

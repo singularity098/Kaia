@@ -86,11 +86,10 @@ struct PreviewSound
 
 // triggers: how incoming MIDI notes reach the pads (nullptr = the program's own note map).
 // playLoops: honour sample/layer loops on note-on pads (otherwise every sample plays once).
-// disabledRows: bit r set = row r of every bank (pads 4r+1..4r+4, row 0 at the bottom) stays silent;
-// ignored by keygroup programs.
+// disabledPads: pads switched off (bit = pad index) stay silent; ignored by keygroup programs.
 std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* samples,
                                           const TriggerMap* triggers = nullptr, const PreviewSound* preview = nullptr,
-                                          bool playLoops = true, int disabledRows = 0);
+                                          bool playLoops = true, const PadMask& disabledPads = {});
 
 // The MIDI note that plays each pad (kMaxPads entries, -1 = none): the note the Loop tab sends and
 // exports, so a recorded or dragged clip plays the same pads again. With a drum map, the note that
@@ -98,9 +97,9 @@ std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* sampl
 // notes and the module's usual note first.
 std::vector<int> padOutputNotes (const Kit& kit, const TriggerMap* triggers);
 
-inline bool isRowDisabled (int disabledRows, int padIndex) noexcept
+inline bool isPadInMask (const PadMask& mask, int padIndex) noexcept
 {
-    return padIndex >= 0 && ((disabledRows >> ((padIndex % kPadsPerBank) / 4)) & 1) != 0;
+    return padIndex >= 0 && padIndex < kMaxPads && mask.test ((size_t) padIndex);
 }
 
 }

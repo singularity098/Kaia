@@ -105,12 +105,15 @@ public:
     bool getPlayLoops() const noexcept                  { return playLoops; }
     void setPlayLoops (bool shouldPlayLoops);
 
-    // Pad rows switched off (bit r = row r of every bank, row 0 = pads 1-4). Saved with the project,
-    // not with presets, and kept when other programs are loaded: Kaia can play only some pads of
-    // every kit (kick, snare, hi-hat) on top of another drum instrument.
-    int getDisabledRows() const noexcept                { return disabledRows.load(); }
-    void setRowDisabled (int row, bool disabled);
-    bool isPadDisabled (int padIndex) const noexcept    { return ! kit.isKeygroupProgram && isRowDisabled (disabledRows.load(), padIndex); }
+    // Pads switched off (the pad grid's on/off mode). Saved with the project, not with presets, and
+    // kept when other programs are loaded: Kaia can play only some pads of every kit (kick, snare,
+    // hi-hat) on top of another drum instrument.
+    PadMask getDisabledPads() const noexcept;
+    void setDisabledPads (const PadMask& pads);
+    void setPadDisabled (int padIndex, bool disabled);
+    void setRowDisabled (int bank, int row, bool disabled);    // the 4 pads of a row (row 0 = pads 1-4)
+    bool isRowDisabled (int bank, int row) const noexcept;     // all 4 pads off
+    bool isPadDisabled (int padIndex) const noexcept    { return ! kit.isKeygroupProgram && isPadInMask (getDisabledPads(), padIndex); }
 
     // The Loop tab's drum loop (instance state: saved with the project, kept across kit loads)
     const Loop& getLoop() const noexcept                { return loop; }
@@ -182,7 +185,8 @@ private:
     TriggerMap triggers;
     Loop loop;
     bool playLoops = false;
-    std::atomic<int> disabledRows { 0 };   // atomic: getStateInformation may run on a host thread
+    std::array<std::atomic<juce::uint64>, kMaxPads / 64> disabledPadBits {};
+    void storeDisabledPads (const PadMask&) noexcept;   // atomic: getStateInformation may run on a host thread
     std::array<std::vector<int>, 128> inputTable;   // triggers resolved against the kit (for the UI)
 
     std::unique_ptr<PreviewSound> preview;

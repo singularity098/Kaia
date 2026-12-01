@@ -8,6 +8,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "UI/PluginEditor.h"
+#include "UI/PadGrid.h"
 #include "Model/LoopTemplates.h"
 
 using namespace kaia;
@@ -56,12 +57,8 @@ int main (int argc, char** argv)
     processor.selectedPad = pad;
     processor.selectedBank = pad / kPadsPerBank;
 
-    // KAIA_SNAPSHOT_DISABLED_ROWS=<bits>: switch pad rows off (bit 0 = bottom row)
-    {
-        auto rows = juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_DISABLED_ROWS", "0").getIntValue();
-        for (int r = 0; r < 4; ++r)
-            processor.setRowDisabled (r, ((rows >> r) & 1) != 0);
-    }
+    // KAIA_SNAPSHOT_DISABLED_PADS=<indices>: switch pads off ("0,1,12": A01, A02, A13)
+    processor.setDisabledPads (padMaskFromString (juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_DISABLED_PADS", {})));
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
     // KAIA_SNAPSHOT_SIZE=WxH: another window size (the interface zooms to fit)
@@ -96,6 +93,28 @@ int main (int argc, char** argv)
 
     pump (900);
     save (*editor, outDir.getChildFile ("editor.png"));
+
+    // KAIA_SNAPSHOT_PAD_SWITCH=1: the pad grid's on/off mode (pads-switch.png)
+    if (juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_PAD_SWITCH", {}).isNotEmpty())
+    {
+        std::function<PadGrid* (juce::Component&)> findGrid = [&] (juce::Component& c) -> PadGrid*
+        {
+            if (auto* g = dynamic_cast<PadGrid*> (&c))
+                return g;
+            for (auto* child : c.getChildren())
+                if (auto* g = findGrid (*child))
+                    return g;
+            return nullptr;
+        };
+        if (auto* grid = findGrid (*editor))
+        {
+            grid->setSwitchMode (true);
+            pump (300);
+            save (*editor, outDir.getChildFile ("pads-switch.png"));
+            grid->setSwitchMode (false);
+            pump (200);
+        }
+    }
 
     // KAIA_SNAPSHOT_THEMES=1: the editor in every colour theme (theme-NN-<name>.png), then with the
     // pad tint on (theme-NN-<name>-tint.png); the settings go back to the Default theme afterwards

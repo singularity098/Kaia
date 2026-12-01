@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -358,6 +360,7 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
                             }
                         }
                     }
+                    drawBeatLines(loop, steps, cellW, headerH, c.textDim)
                     // playhead (draw phase only)
                     val pos = live.loopPosition
                     if (live.loopPlaying && live.playingPattern == loop.current && pos >= 0f) {
@@ -396,6 +399,7 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
                             }
                         },
                 ) {
+                    drawBeatLines(loop, steps, cellW, 0f, c.textDim)
                     for (s in 0 until steps) {
                         val v = loop.cellVelocity(pad, s)
                         if (v <= 0) continue
@@ -408,6 +412,21 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
     }
 }
 
+/** Thin faint lines between the beats (a beat can fall inside a step with triplet grids), stronger ones between bars. */
+private fun DrawScope.drawBeatLines(
+    loop: LoopInfo, steps: Int, cellW: Float, top: Float, color: Color,
+) {
+    val beatTicks = 48 * 4 / loop.denominator.coerceAtLeast(1)
+    val end = steps * loop.gridTicks
+    val h = size.height - top
+    var tick = beatTicks
+    while (tick < end) {
+        val x = tick.toFloat() / loop.gridTicks * cellW
+        if (tick % loop.ticksPerBar == 0) drawRect(color.copy(alpha = 0.7f), Offset(x - 1f, top), Size(2f, h))
+        else drawRect(color.copy(alpha = 0.3f), Offset(x - 0.5f, top), Size(1f, h))
+        tick += beatTicks
+    }
+}
 
 /**
  * Scrolling the grid: arrows that page by whole bars (or beats, when less than a bar fits) and a
