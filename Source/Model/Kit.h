@@ -16,33 +16,34 @@ constexpr int kNumAuxOutputs = 16;    // stereo aux outputs besides the main out
 
 using PadMask = std::bitset<kMaxPads>;   // one bit per pad (pad index)
 
-// As text for the plugin state: the pad indices, comma-separated ("" = none)
-inline juce::String padMaskToString (const PadMask& mask)
-{
-    juce::StringArray list;
-    for (int i = 0; i < kMaxPads; ++i)
-        if (mask.test ((size_t) i))
-            list.add (juce::String (i));
-    return list.joinIntoString (",");
-}
-
-inline PadMask padMaskFromString (const juce::String& text)
+// Pads switched off are pad positions (bit i = pad i+1 of every bank)
+inline PadMask padMaskForSlots (int slots)
 {
     PadMask mask;
+    for (int i = 0; i < kMaxPads; ++i)
+        mask.set ((size_t) i, ((slots >> (i % kPadsPerBank)) & 1) != 0);
+    return mask;
+}
+
+// Pad indices as text ("0,5,12"), e.g. from an earlier state's disabledPads: their positions
+inline int slotsFromPadList (const juce::String& text)
+{
+    int slots = 0;
     for (auto& t : juce::StringArray::fromTokens (text, ",", ""))
-        if (t.trim().containsOnly ("0123456789") && t.trim().isNotEmpty())
+        if (t.trim().isNotEmpty() && t.trim().containsOnly ("0123456789"))
             if (auto i = t.trim().getIntValue(); i >= 0 && i < kMaxPads)
-                mask.set ((size_t) i);
-    return mask;
+                slots |= 1 << (i % kPadsPerBank);
+    return slots;
 }
 
-// The first version's row switches (bit r = row r, pads 4r+1..4r+4, of every bank)
-inline PadMask padMaskFromRows (int rows)
+// The first version's row switches (bit r = row r, pads 4r+1..4r+4)
+inline int slotsFromRows (int rows)
 {
-    PadMask mask;
-    for (int i = 0; i < kMaxPads; ++i)
-        mask.set ((size_t) i, ((rows >> ((i % kPadsPerBank) / 4)) & 1) != 0);
-    return mask;
+    int slots = 0;
+    for (int r = 0; r < kPadsPerBank / 4; ++r)
+        if ((rows >> r) & 1)
+            slots |= 0xf << (r * 4);
+    return slots;
 }
 
 enum class TriggerMode : int { OneShot = 0, NoteOn = 1, NoteOff = 2 };

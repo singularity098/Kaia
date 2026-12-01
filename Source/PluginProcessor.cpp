@@ -396,65 +396,31 @@ void KaiaProcessor::setPlayLoops (bool shouldPlayLoops)
     rebuildRuntime();
 }
 
-PadMask KaiaProcessor::getDisabledPads() const noexcept
+void KaiaProcessor::setDisabledSlots (int slots)
 {
-    PadMask mask;
-    for (size_t w = 0; w < disabledPadBits.size(); ++w)
-    {
-        auto bits = disabledPadBits[w].load();
-        for (size_t b = 0; b < 64; ++b)
-            if ((bits >> b) & 1)
-                mask.set (w * 64 + b);
-    }
-    return mask;
-}
-
-void KaiaProcessor::setDisabledPads (const PadMask& pads)
-{
-    if (pads == getDisabledPads())
+    slots &= 0xffff;
+    if (slots == disabledSlots.load())
         return;
-    storeDisabledPads (pads);
+    disabledSlots = slots;
     rebuildRuntime();
-}
-
-void KaiaProcessor::storeDisabledPads (const PadMask& pads) noexcept
-{
-    for (size_t w = 0; w < disabledPadBits.size(); ++w)
-    {
-        juce::uint64 bits = 0;
-        for (size_t b = 0; b < 64; ++b)
-            if (pads.test (w * 64 + b))
-                bits |= (juce::uint64) 1 << b;
-        disabledPadBits[w] = bits;
-    }
 }
 
 void KaiaProcessor::setPadDisabled (int padIndex, bool disabled)
 {
     if (padIndex < 0 || padIndex >= kMaxPads)
         return;
-    auto pads = getDisabledPads();
-    pads.set ((size_t) padIndex, disabled);
-    setDisabledPads (pads);
+    auto bit = 1 << (padIndex % kPadsPerBank);
+    auto slots = disabledSlots.load();
+    setDisabledSlots (disabled ? (slots | bit) : (slots & ~bit));
 }
 
-void KaiaProcessor::setRowDisabled (int bank, int row, bool disabled)
+void KaiaProcessor::setRowDisabled (int row, bool disabled)
 {
-    if (bank < 0 || bank >= kNumBanks || row < 0 || row >= kPadsPerBank / 4)
+    if (row < 0 || row >= kPadsPerBank / 4)
         return;
-    auto pads = getDisabledPads();
-    for (int i = 0; i < 4; ++i)
-        pads.set ((size_t) (bank * kPadsPerBank + row * 4 + i), disabled);
-    setDisabledPads (pads);
-}
-
-bool KaiaProcessor::isRowDisabled (int bank, int row) const noexcept
-{
-    auto pads = getDisabledPads();
-    for (int i = 0; i < 4; ++i)
-        if (! isPadInMask (pads, bank * kPadsPerBank + row * 4 + i))
-            return false;
-    return true;
+    auto bits = 0xf << (row * 4);
+    auto slots = disabledSlots.load();
+    setDisabledSlots (disabled ? (slots | bits) : (slots & ~bits));
 }
 
 std::vector<int> KaiaProcessor::getInputNotesForPad (int padIndex) const
@@ -1065,7 +1031,7 @@ void KaiaProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setAttribute ("selectedBank", selectedBank);
     state.setAttribute ("editorWidth", editorWidth.load());
     state.setAttribute ("editorHeight", editorHeight.load());
-    state.setAttribute ("disabledPads", padMaskToString (getDisabledPads()));
+    state.setAttribute ("disabledSlots", disabledSlots.load());
 
     if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
          && juce::MessageManager::getInstance()->isThisTheMessageThread())
@@ -1144,15 +1110,13 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     editorWidth = xml->getIntAttribute ("editorWidth", editorWidth.load());
     editorHeight = xml->getIntAttribute ("editorHeight", editorHeight.load());
     auto pack      = xml->getStringAttribute ("pack");
-    {
-        // Earlier versions switched whole rows off in every bank (bit r = row r)
-        PadMask disabled;
-        if (xml->hasAttribute ("disabledPads"))
-            disabled = padMaskFromString (xml->getStringAttribute ("disabledPads"));
-        else
-            disabled = padMaskFromRows (xml->getIntAttribute ("disabledRows", 0));
-        storeDisabledPads (disabled);
-    }
+    // Earlier versions: disabledPads (pad indices) and, before that, disabledRows (bit r = row r)
+    if (xml->hasAttribute ("disabledSlots"))
+        disabledSlots = xml->getIntAttribute ("disabledSlots") & 0xffff;
+    else if (xml->hasAttribute ("disabledPads"))
+        disabledSlots = slotsFromPadList (xml->getStringAttribute ("disabledPads"));
+    else
+        disabledSlots = slotsFromRows (xml->getIntAttribute ("disabledRows", 0));
 
     // The loop: projects without one keep the instance's. The engine takes it right away (lock-free),
     // the model on the message thread. A synced loop that was playing plays again with the host's

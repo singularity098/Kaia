@@ -289,7 +289,7 @@ KAIA_JNI (void, editKit) (JNIEnv* env, jclass, jstring patch)
     proc().editKit ([&v] (Kit& k) { json::applyKitPatch (k, v); });
 }
 
-KAIA_JNI (void, enableAllPads) (JNIEnv*, jclass) { proc().setDisabledPads ({}); }
+KAIA_JNI (void, enableAllPads) (JNIEnv*, jclass) { proc().setDisabledSlots (0); }
 KAIA_JNI (void, setPlayLoops) (JNIEnv*, jclass, jboolean on)              { proc().setPlayLoops (on); }
 KAIA_JNI (void, setMasterDb) (JNIEnv*, jclass, jfloat db)                 { proc().setMasterVolumeDb (db); }
 KAIA_JNI (void, newEmptyKit) (JNIEnv*, jclass)                            { proc().newEmptyKit(); }

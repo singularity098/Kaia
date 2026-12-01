@@ -1478,11 +1478,10 @@ static void testDisabledPads()
     addTonePad (kit, samples, 28, 600.0, 0.5);   // B13
     kit.pads[12].simultTargets = { kit.pads[0].note, -1, -1, -1 };
 
-    PadMask off;
-    off.set (12);
+    auto off = padMaskForSlots (1 << 12);   // pad 13 of every bank
     auto rt = buildRuntime (kit, &samples, nullptr, nullptr, false, off);
-    CHECK (rt->pads[12].numLayers == 0, "a disabled pad is silent");
-    CHECK (rt->pads[0].numLayers == 1 && rt->pads[28].numLayers == 1, "other pads (and the same pad in other banks) still play");
+    CHECK (rt->pads[12].numLayers == 0 && rt->pads[28].numLayers == 0, "a disabled pad is silent in every bank");
+    CHECK (rt->pads[0].numLayers == 1, "other pads still play");
     CHECK (rt->padsForInput[(size_t) kit.pads[12].note].empty(), "no note reaches a disabled pad");
 
     SamplerEngine engine;
@@ -1498,14 +1497,10 @@ static void testDisabledPads()
     rt = buildRuntime (kg, &samples, nullptr, nullptr, false, PadMask().set());
     CHECK (rt->pads[12].numLayers == 1, "keygroup programs ignore disabled pads");
 
-    PadMask m;
-    m.set (0).set (63).set (64).set (127);
-    CHECK (padMaskFromString (padMaskToString (m)) == m && padMaskToString ({}).isEmpty()
-           && padMaskFromString ("3, x, 200,-1").count() == 1, "pad mask text round trip");
-
-    auto rows = padMaskFromRows (1 << 3);
-    CHECK (rows.count() == 32 && rows.test (12) && rows.test (15) && rows.test (127) && ! rows.test (11) && ! rows.test (16),
-           "old projects' row switches: that row in every bank");
+    auto all = padMaskForSlots (1 << 12);
+    CHECK (all.count() == 8 && all.test (12) && all.test (28) && all.test (124) && ! all.test (13), "a pad position is off in every bank");
+    CHECK (slotsFromRows (1 << 3) == 0xf000 && slotsFromRows (1) == 0xf, "old projects' row switches: that row's positions");
+    CHECK (slotsFromPadList ("3, x, 28,200,-1") == ((1 << 3) | (1 << 12)), "old projects' pad list: positions");
 }
 
 // First sample at or after `from` where the main output isn't silent, -1 if none

@@ -91,7 +91,7 @@ Tests/
                             library.png/library-favourites.png/library-tiles.png/files.png/settings.png/
                             settings-themes.png when given a library
                             folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>;
-                            KAIA_SNAPSHOT_DISABLED_PADS=<indices> switches pads off,
+                            KAIA_SNAPSHOT_DISABLED_PADS=<indices> switches pad positions off,
                             KAIA_SNAPSHOT_PAD_SWITCH=1 adds pads-switch.png (on/off mode);
                             KAIA_SNAPSHOT_THEMES=1 adds the editor in every theme, plain and with the pad
                             tint: theme-NN-<name>[-tint].png)
@@ -179,13 +179,13 @@ braces on their own line).
 * Pad on/off (owner's design, 2026-12-01): the power button above pad 16 (`PadGrid::switchButton`)
   enters on/off mode (`PadGrid::switchMode`, UI only): taps switch pads instead of playing them,
   each pad shows a power symbol, and row switches (`rowToggles`, right of the pads; room for them
-  is always kept so the pads don't move) switch the 4 pads of that row in the shown bank. Leaving
-  the mode keeps pads off. `KaiaProcessor` keeps a `PadMask` (std::bitset per pad index, stored in
-  atomics); `buildRuntime (..., disabledPads)` gives those pads no layers, so no input note,
-  audition or simult target reaches them; keygroup programs ignore it (button hidden). Instance
-  state: kept across kit loads, saved in `KaiaState` (`disabledPads` = comma-separated pad indices),
-  not in presets or shared settings. The first version's `disabledRows` attribute (bit r = row r of
-  every bank) still loads (`padMaskFromRows`).
+  is always kept so the pads don't move) switch the 4 pads of a row. Leaving the mode keeps pads
+  off. Pads are switched by position, in every bank (owner's choice): `KaiaProcessor::disabledSlots`
+  (atomic, bit i = pad i+1 of every bank); `buildRuntime (..., padMaskForSlots (slots))` gives
+  those pads no layers, so no input note, audition or simult target reaches them; keygroup programs
+  ignore it (button hidden). Instance state: kept across kit loads, saved in `KaiaState`
+  (`disabledSlots`), not in presets or shared settings. Older attributes still load: `disabledPads`
+  (pad indices, briefly per bank; `slotsFromPadList`) and `disabledRows` (bit r = row r; `slotsFromRows`).
 * Loop tab: `KaiaProcessor::loop` (message thread) -> `editLoop()` -> `engine.setLoop
   (LoopRuntime::build (loop))`, its own atomic `pendingLoop`; the audio thread swaps it in and hands
   the old one back through `loopGarbageFifo` (freed in `collectGarbage()`). Play/sync/BPM are

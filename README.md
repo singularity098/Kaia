@@ -130,8 +130,8 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
 * **Pads**: click to play (higher on the pad = harder hit). Right-click for load/copy/paste/clear.
   Drop audio files on a pad to replace its sample; several files become round-robin layers.
 * **Switching pads off**: the power button above pad 16 enters on/off mode. Tap pads to switch
-  them off or on; the power buttons that appear right of the pads switch a whole row of the shown
-  bank. Press the power button above the pads again to play them again. Pads that are off grey out
+  them off or on (in every bank: switching off A05 also switches off B05, C05, ...); the power
+  buttons that appear right of the pads switch a whole row. Press the power button above the pads again to play them again. Pads that are off grey out
   and ignore MIDI. They stay off when you load other kits and are saved with the DAW project (not
   with presets), so Kaia can play just the kick, snare and hi-hat of every kit on top of another
   drum instrument.

@@ -57,8 +57,8 @@ int main (int argc, char** argv)
     processor.selectedPad = pad;
     processor.selectedBank = pad / kPadsPerBank;
 
-    // KAIA_SNAPSHOT_DISABLED_PADS=<indices>: switch pads off ("0,1,12": A01, A02, A13)
-    processor.setDisabledPads (padMaskFromString (juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_DISABLED_PADS", {})));
+    // KAIA_SNAPSHOT_DISABLED_PADS=<indices>: switch pads off ("0,1,12": pads 1, 2, 13 of every bank)
+    processor.setDisabledSlots (slotsFromPadList (juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_DISABLED_PADS", {})));
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
     // KAIA_SNAPSHOT_SIZE=WxH: another window size (the interface zooms to fit)

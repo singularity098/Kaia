@@ -319,8 +319,8 @@ PadGrid::PadGrid (KaiaProcessor& p) : processor (p)
     for (int r = 0; r < kPadsPerBank / 4; ++r)
     {
         auto* t = rowToggles.add (new PowerButton());
-        t->lit = [this, r] { return ! processor.isRowDisabled (processor.selectedBank, r); };
-        t->onClick = [this, r] { processor.setRowDisabled (processor.selectedBank, r, ! processor.isRowDisabled (processor.selectedBank, r)); };
+        t->lit = [this, r] { return ! processor.isRowDisabled (r); };
+        t->onClick = [this, r] { processor.setRowDisabled (r, ! processor.isRowDisabled (r)); };
         addChildComponent (t);
     }
 
@@ -380,7 +380,7 @@ void PadGrid::refresh()
         switchMode = false;
     switchButton->setVisible (! kit.isKeygroupProgram);
     switchButton->setTooltip (switchMode ? "Done switching pads on and off: the pads play again"
-                                         : "Switch pads on or off: then tap pads (or a row's switch) to turn them off or on. "
+                                         : "Switch pads on or off: then tap pads (or a row's switch) to turn them off or on, in every bank. "
                                            "Pads that are off stay silent; kept when you load other programs, saved with the project.");
     switchButton->repaint();
     auto bank = processor.selectedBank * kPadsPerBank;
@@ -388,8 +388,8 @@ void PadGrid::refresh()
     {
         auto* t = rowToggles[row];
         t->setVisible (switchMode);
-        t->setTooltip ((processor.isRowDisabled (processor.selectedBank, row) ? "Switch on pads " : "Switch off pads ")
-                       + padName (bank + row * 4) + "-" + padName (bank + row * 4 + 3));
+        t->setTooltip ((processor.isRowDisabled (row) ? "Switch on pads " : "Switch off pads ")
+                       + padName (bank + row * 4) + "-" + padName (bank + row * 4 + 3) + " (this row in every bank)");
         t->repaint();
     }
     resized();

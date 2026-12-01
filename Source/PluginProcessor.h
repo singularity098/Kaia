@@ -105,15 +105,17 @@ public:
     bool getPlayLoops() const noexcept                  { return playLoops; }
     void setPlayLoops (bool shouldPlayLoops);
 
-    // Pads switched off (the pad grid's on/off mode). Saved with the project, not with presets, and
-    // kept when other programs are loaded: Kaia can play only some pads of every kit (kick, snare,
-    // hi-hat) on top of another drum instrument.
-    PadMask getDisabledPads() const noexcept;
-    void setDisabledPads (const PadMask& pads);
-    void setPadDisabled (int padIndex, bool disabled);
-    void setRowDisabled (int bank, int row, bool disabled);    // the 4 pads of a row (row 0 = pads 1-4)
-    bool isRowDisabled (int bank, int row) const noexcept;     // all 4 pads off
-    bool isPadDisabled (int padIndex) const noexcept    { return ! kit.isKeygroupProgram && isPadInMask (getDisabledPads(), padIndex); }
+    // Pads switched off (the pad grid's on/off mode), by position: bit i = pad i+1 of every bank.
+    // Saved with the project, not with presets, and kept when other programs are loaded: Kaia can
+    // play only some pads of every kit (kick, snare, hi-hat) on top of another drum instrument.
+    int getDisabledSlots() const noexcept               { return disabledSlots.load(); }
+    PadMask getDisabledPads() const noexcept            { return padMaskForSlots (disabledSlots.load()); }
+    void setDisabledSlots (int slots);
+    void setPadDisabled (int padIndex, bool disabled);  // that position in every bank
+    void setRowDisabled (int row, bool disabled);       // the 4 pads of a row (row 0 = pads 1-4)
+    bool isRowDisabled (int row) const noexcept         { return ((disabledSlots.load() >> (row * 4)) & 0xf) == 0xf; }
+    bool isPadDisabled (int padIndex) const noexcept    { return ! kit.isKeygroupProgram && padIndex >= 0
+                                                                 && ((disabledSlots.load() >> (padIndex % kPadsPerBank)) & 1) != 0; }
 
     // The Loop tab's drum loop (instance state: saved with the project, kept across kit loads)
     const Loop& getLoop() const noexcept                { return loop; }
@@ -185,8 +187,7 @@ private:
     TriggerMap triggers;
     Loop loop;
     bool playLoops = false;
-    std::array<std::atomic<juce::uint64>, kMaxPads / 64> disabledPadBits {};
-    void storeDisabledPads (const PadMask&) noexcept;   // atomic: getStateInformation may run on a host thread
+    std::atomic<int> disabledSlots { 0 };   // atomic: getStateInformation may run on a host thread   // atomic: getStateInformation may run on a host thread
     std::array<std::vector<int>, 128> inputTable;   // triggers resolved against the kit (for the UI)
 
     std::unique_ptr<PreviewSound> preview;
