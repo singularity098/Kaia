@@ -2,6 +2,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "KitRuntime.h"
+#include "../Model/Loop.h"
 #include <atomic>
 
 namespace kaia
@@ -11,6 +12,25 @@ struct OutputBus
 {
     float* left  = nullptr;
     float* right = nullptr;
+};
+
+// The Loop tab's pattern, ready for the audio thread (built on the message thread)
+struct LoopRuntime
+{
+    int lengthTicks = 4 * kLoopPpq;
+    int gateTicks = kLoopPpq / 4;        // how long note-on pads are held
+    std::vector<LoopHit> hits;           // sorted by tick, all inside the loop
+
+    static std::unique_ptr<LoopRuntime> build (const Loop&);
+};
+
+// The host's transport for the current block (audio thread)
+struct HostTransport
+{
+    bool hasPosition = false;            // the host reports a song position (DAWs; not the standalone app)
+    bool playing = false;
+    double ppq = 0.0;                    // position in quarter notes
+    double bpm = 0.0;                    // 0 = unknown
 };
 
 // Real-time sampler voice engine.
@@ -47,6 +67,21 @@ public:
     void stopPreview();
     void allSoundOff() noexcept { panicRequested.store (true); }
 
+    // Loop tab (message thread, lock-free). The pattern plays while `playing` is on: with sync, in
+    // time with the host's transport while it runs (free-running when the host has no transport);
+    // otherwise from its start at the loop's own tempo.
+    void setLoop (std::unique_ptr<LoopRuntime> loop);
+    void setLoopPlaying (bool shouldPlay);
+    bool isLoopPlaying() const noexcept                { return loopPlaying.load (std::memory_order_relaxed); }
+    void setLoopTempo (double bpm, bool syncToHost) noexcept;
+    // Audio thread, before process(): where the host's transport is
+    void setHostTransport (const HostTransport& t) noexcept   { host = t; }
+    // Playback position in ticks inside the loop, -1 while it isn't running; the tempo it plays at
+    float getLoopPosition() const noexcept             { return loopPosition.load (std::memory_order_relaxed); }
+    float getLoopTempo() const noexcept                { return loopTempo.load (std::memory_order_relaxed); }
+    bool isFollowingHost() const noexcept              { return followingHost.load (std::memory_order_relaxed); }   // host position
+    bool isTempoFromHost() const noexcept              { return tempoFromHost.load (std::memory_order_relaxed); }
+
     // Feedback for the UI
     int getActiveVoiceCount() const noexcept           { return activeVoiceCount.load (std::memory_order_relaxed); }
     juce::uint32 getPadHitCount (int pad) const noexcept { return pad >= 0 && pad < kMaxPads ? padHits[(size_t) pad].load (std::memory_order_relaxed) : 0; }
@@ -78,6 +113,7 @@ private:
         bool keygroup = false;
         bool noteHeld = true;
         juce::uint64 serial = 0;
+        int gateLeft = -1;      // loop hits on note-on pads: samples until the "note" is released
 
         double pos = 0.0, baseInc = 1.0, inc = 1.0;
         double startPos = 0.0, endPos = 0.0, loopStart = 0.0, loopEnd = 0.0;
@@ -123,6 +159,8 @@ private:
     void noteOff (int note, bool fromInput);
     void triggerPad (int padIndex, int note, int inputNote, int velocity, int depth);
     void playPreview();
+    int scheduleLoop (int numSamples) noexcept;
+    void triggerLoopHit (int padIndex, int velocity, int gateSamples, bool newEvent);
     void pushUiEvent (const UiEvent& e);
     Voice* allocateVoice();
     void startVoice (Voice& v, const PadRT& pad, const LayerRT& layer, int padIndex, int note, int inputNote, int velocity);
@@ -145,6 +183,26 @@ private:
     static constexpr int kUiEventSize = 256;
     juce::AbstractFifo uiFifo { kUiEventSize };
     std::array<UiEvent, kUiEventSize> uiEvents {};
+
+    // Loop: the pattern, its garbage, the transport and this block's hits
+    std::atomic<LoopRuntime*> pendingLoop { nullptr };
+    LoopRuntime* currentLoop = nullptr;
+    static constexpr int kLoopGarbageSize = 32;
+    juce::AbstractFifo loopGarbageFifo { kLoopGarbageSize };
+    std::array<LoopRuntime*, kLoopGarbageSize> loopGarbage {};
+    std::atomic<bool> loopPlaying { false }, loopSync { true };
+    std::atomic<double> loopBpm { 120.0 };
+    std::atomic<juce::uint32> loopStarts { 0 };     // bumped by every start: restarts the own clock
+    HostTransport host;
+    juce::uint32 seenLoopStarts = 0;
+    double ownTicks = 0.0, expectedTick = 0.0;
+    bool haveExpectedTick = false;
+    int loopGateSamples = 0;
+    struct LoopEvent { int offset; int pad; int velocity; };
+    static constexpr int kMaxLoopEvents = 512;
+    std::array<LoopEvent, kMaxLoopEvents> loopEvents {};
+    std::atomic<float> loopPosition { -1.0f }, loopTempo { 120.0f };
+    std::atomic<bool> followingHost { false }, tempoFromHost { false };
 
     std::array<juce::uint32, kMaxPads> roundRobin {};
     std::array<int, kMaxPads> lastRandomLayer {};

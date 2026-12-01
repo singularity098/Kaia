@@ -36,6 +36,8 @@ Source/
   Model/TriggerMap          e-drum modules (note -> DrumZone tables), fixed zone->pad layout,
                             editable note table + custom maps (drum-maps/*.kaiamap), learned notes;
                             resolve() = which pads each MIDI note plays
+  Model/Loop                the Loop tab's pattern: hits (tick, pad, velocity) at kLoopPpq = 48 per quarter,
+                            time signature, bars, grid (1/4..1/16, triplets), sync/BPM; XML for the state
   Model/UserFiles           config folder (XDG on Linux, KAIA_CONFIG_DIR override, legacy
                             ~/Kaia migration), SharedSettings (PropertiesFile), Presets, drum-maps/,
                             Favourites (favourites.txt)
@@ -54,18 +56,20 @@ Source/
   Engine/
     SampleData.h            immutable decoded audio (float, zero-padded both ends), SampleMap
     KitRuntime              immutable render snapshot of a Kit (built on the message thread)
-    SamplerEngine           voices, MIDI, layer selection, chokes, envelopes, SVF filter, multi-out
+    SamplerEngine           voices, MIDI, layer selection, chokes, envelopes, SVF filter, multi-out,
+                            the loop sequencer (LoopRuntime, HostTransport)
     SincTable               polyphase windowed-sinc tables (24 taps, 256 phases, 8 anti-alias bands)
   PluginProcessor           buses (Main + Aux 1-16), loader thread, state save/restore, edit API
   UI/                       LookAndFeel (colour themes: Default + 11 gradient themes, Jost/Plex Mono via
                             uiFont(), pad tint; see "Themes"), PadGrid (MPC layout,
                             pad 1 bottom-left, library drop target), PadEditor, ProgramBrowser, LibraryBrowser (TreeView,
                             audition, drag to pads; TileView: pack covers in 2-4 columns),
+                            LoopEditor (Loop tab: step grid of the shown bank, transport controls),
                             FileBrowser (Files tab: plain folder tree over setting `filesFolder`,
                             filter over a background walk), SearchBox (text field + clear "x"),
                             KineticScroller (drag/fling/wheel scrolling on VBlank), SettingsPanel
-                            (drum map editor), PluginEditor (header: pack artwork, last MIDI note;
-                            the logo is a transparent link to GitHub)
+                            (drum map editor), PluginEditor (header: tabs, pack artwork; the logo is a
+                            transparent link to GitHub; footer: Stop, last MIDI note, status)
 Resources/Fonts/            Jost Light/Regular/Bold (static instances of NAMsayin's variable Jost, OFL) and
                             IBM Plex Mono Light/Regular/SemiBold (the Phosphor theme; IBM's unmodified
                             files, OFL with Reserved Font Name "Plex"), embedded as binary data (KaiaFonts)
@@ -78,7 +82,7 @@ Resources/Logo/             the logo (made by tools/make_logo.py): a K built fro
 Tests/
   TestMain.cpp              KaiaTests: synthetic fixtures for every format + engine/audio assertions
   HostTest.cpp              KaiaHostTest: loads the *built* VST3/LV2 binary like a DAW and checks audio
-  UiSnapshot.cpp            KaiaUiSnapshot: renders the real editor to PNG (docs/editor.png; also
+  UiSnapshot.cpp            KaiaUiSnapshot: renders the real editor to PNG (docs/editor.png, loop.png; also
                             library.png/library-favourites.png/library-tiles.png/files.png/settings.png/
                             settings-themes.png when given a library; KAIA_SNAPSHOT_DISABLED_ROWS=<bits> switches pad rows off
                             folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>;
@@ -168,6 +172,17 @@ braces on their own line).
   pads no layers, so no input note, audition or simult target reaches them; keygroup programs
   ignore it (switches hidden). Instance state: kept across kit loads, saved in `KaiaState`
   (`disabledRows` attribute), not in presets or shared settings.
+* Loop tab: `KaiaProcessor::loop` (message thread) -> `editLoop()` -> `engine.setLoop
+  (LoopRuntime::build (loop))`, its own atomic `pendingLoop`; the audio thread swaps it in and hands
+  the old one back through `loopGarbageFifo` (freed in `collectGarbage()`). Play/sync/BPM are
+  atomics. `processBlock` passes the host's playhead (`HostTransport`) before `process()`;
+  `scheduleLoop()` turns the block's tick range (host ppq when synced and the host has a position,
+  else its own clock, restarted by every Play) into up to 512 sample-accurate hits, merged with the
+  MIDI input in time order. Hits call `triggerPad` directly (input note -1, so no MIDI note-off
+  releases them); hits on the same step are one event (no choking each other); note-on pads get
+  `gateLeft` = one grid step, then release. Hits are stored in ticks, so grid changes keep them.
+  Instance state like the row switches: kept across kit loads, saved in `KaiaState` (`<Loop>`,
+  with `playing`; only a synced loop resumes playing on restore), not in presets.
 * Sample loops are only honoured when the shared setting `playLoops` is on (off by default);
   `buildRuntime (..., playLoops)` drops them otherwise.
 * `KaiaTests` overrides global `operator new` and fails if `process()` allocates — keep it passing.
@@ -329,6 +344,8 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
 * XPM drum programs saved by real MPC 2.x/3.x software haven't been tested yet (only synthetic
   files and an MPC 2.1 keygroup template). Envelope time curves and mute/simult targets are the
   least certain mappings.
+* Loop tab: no swing, no per-step velocity beyond the accent, no MIDI out of the pattern, one
+  pattern per instance. Synced playback was checked with synthetic host positions only.
 * Not implemented: MPC insert effects, LFOs, pitch/filter envelopes, Q-links, warp,
   MPC2000XL decay-switch, per-program output routing, MIDI channel filter.
 * Windows/macOS builds are produced by CI but haven't been tried in a host.
@@ -347,7 +364,8 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
   double-click, so play/stop can be clicked quickly. The stop state lasts while
   `SamplerEngine::getSoundingPreview()` reports the preview's id (set by the audio thread from its
   voice scan, no extra work per sample).
-* Header tabs, in this order: Open, Files, Library, Programs, then `<` `>` (they step Programs).
+* Header tabs, in this order: Open, Loop, Files, Library, Programs, then `<` `>` (they step Programs).
+  The last-MIDI-note display and Stop live in the footer (left).
 * Files tab (`FileBrowser`): never indexed or cached on disk. Folders are listed from disk when
   opened (folders first, natural order, hidden files skipped; only audio, programs, presets and
   .xpn shown). The filter walks the whole folder once per showing of the tab on a 1-thread pool

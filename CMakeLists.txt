@@ -66,6 +66,7 @@ endif()
 set(KAIA_CORE_SOURCES
     Source/Model/Kit.cpp
     Source/Model/TriggerMap.cpp
+    Source/Model/Loop.cpp
     Source/Model/UserFiles.cpp
     Source/Formats/ZipReader.cpp
     Source/Formats/SampleSource.cpp
@@ -94,6 +95,7 @@ set(KAIA_PLUGIN_SOURCES
     Source/UI/LibraryBrowser.cpp
     Source/UI/FileBrowser.cpp
     Source/UI/SettingsPanel.cpp
+    Source/UI/LoopEditor.cpp
     Source/UI/PluginEditor.cpp)
 
 # Jost, the UI font (static instances made by tools/make_fonts.py), and IBM Plex Mono (the Phosphor theme)

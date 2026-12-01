@@ -124,6 +124,8 @@ int main (int argc, char** argv)
     }
 
 
+
+
     auto click = [&editor] (const juce::String& text)
     {
         auto* kaia = dynamic_cast<KaiaEditor*> (editor.get());
@@ -133,6 +135,27 @@ int main (int argc, char** argv)
                     b->triggerClick();
         pump (400);
     };
+    // The Loop tab with a simple beat playing (loop.png)
+    if (processor.getLoop().hits.empty())
+    {
+        auto bank = processor.selectedBank * kPadsPerBank;
+        processor.editLoop ([bank] (Loop& l)
+        {
+            // MPC layout: A02 kick, A05 clap, A03 closed hat, A07 open hat
+            for (int s : { 0, 6, 10 })
+                l.setCell (bank + 1, s, Loop::kNormalVelocity);
+            for (int s : { 4, 12 })
+                l.setCell (bank + 4, s, Loop::kAccentVelocity);
+            for (int s = 0; s < 14; s += 2)
+                l.setCell (bank + 2, s, s % 4 == 0 ? Loop::kAccentVelocity : Loop::kNormalVelocity);
+            l.setCell (bank + 6, 14, Loop::kNormalVelocity);
+        });
+    }
+    processor.setLoopPlaying (true);
+    click ("Loop");
+    pump (700);
+    save (*editor, outDir.getChildFile ("loop.png"));
+    processor.setLoopPlaying (false);
 
     // Program browser view
     if (! processor.getPrograms().empty())

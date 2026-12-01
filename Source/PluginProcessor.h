@@ -99,6 +99,12 @@ public:
     void setRowDisabled (int row, bool disabled);
     bool isPadDisabled (int padIndex) const noexcept    { return ! kit.isKeygroupProgram && isRowDisabled (disabledRows.load(), padIndex); }
 
+    // The Loop tab's drum loop (instance state: saved with the project, kept across kit loads)
+    const Loop& getLoop() const noexcept                { return loop; }
+    void editLoop (const std::function<void (Loop&)>& edit);
+    void setLoopPlaying (bool shouldPlay)               { engine.setLoopPlaying (shouldPlay); }
+    bool isLoopPlaying() const noexcept                 { return engine.isLoopPlaying(); }
+
     // MIDI Learn: the next note-on from the host is assigned to the pad
     void startMidiLearn (int padIndex);
     void cancelMidiLearn();
@@ -131,6 +137,7 @@ private:
     static TriggerMap defaultTriggerMap();
     void saveTriggerMapAsDefault();
     void setPreview (std::unique_ptr<PreviewSound> sound);
+    void applyLoop();
     void applyLoadResult (LoadResult result, bool keepPrograms);
     void setStatus (const juce::String& message, bool isError);
     void enqueueJob (std::function<void()> job);
@@ -149,6 +156,7 @@ private:
     Kit kit;
     SampleMap samples;
     TriggerMap triggers;
+    Loop loop;
     bool playLoops = false;
     std::atomic<int> disabledRows { 0 };   // atomic: getStateInformation may run on a host thread
     std::array<std::vector<int>, 128> inputTable;   // triggers resolved against the kit (for the UI)
@@ -180,6 +188,7 @@ private:
     juce::CriticalSection stateLock;
     juce::String cachedKitXml;     // for hosts that save state off the message thread
     juce::String cachedTriggerXml;
+    juce::String cachedLoopXml;
     bool stateDirty = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KaiaProcessor)

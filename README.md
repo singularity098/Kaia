@@ -19,7 +19,10 @@
 * 17 stereo outputs (Main + Aux 1–16) for multi-track drum mixing.
 * **Electronic drum kits**: pick your module (Roland TD-10 and other V-Drums, Alesis, Yamaha DTX,
   General MIDI) and its drums play a fixed pad layout; edit the note map and save it as your own;
-  **MIDI Learn** on any pad. The header shows every incoming MIDI note and its velocity.
+  **MIDI Learn** on any pad. The footer shows every incoming MIDI note and its velocity.
+* **Loop editor**: build a drum pattern by lighting up steps on a grid, one row per pad. 16ths,
+  8ths or quarters, straight or triplets, any time signature, 1–8 bars; the tempo follows your
+  DAW (in time with its bars) or is set by hand.
 * **Library browser**: point Kaia at the folder with all your expansions and samples, then load
   programs or mix and match single pads and samples from different expansions. Save the result
   as a **preset**; your library files are never modified.
@@ -81,8 +84,9 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
 
 ## Using Kaia
 
-* The header's tabs are **Open**, **Files**, **Library** and **Programs**, with `<` `>` next to
-  Programs. Click Files, Library or Programs again (or *Done*) to go back to the pad editor.
+* The header's tabs are **Open**, **Loop**, **Files**, **Library** and **Programs**, with `<` `>`
+  next to Programs. Click Loop, Files, Library or Programs again (or *Done*) to go back to the pad
+  editor.
 * **Open** a program (.xpm/.pgm), an expansion (.xpn), a folder, or audio files — or drag any of
   them onto the window. Recent files are under *Open → Recent*.
 * **Programs** lists every program in the open expansion or folder; click one or use the arrow
@@ -101,6 +105,18 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   plugin's extra outputs (Reaper: pin connector; Bitwig: add chains per output). LV2 and CLAP
   always expose all 17 outputs. If an aux output is switched off in the host, its pads play through
   Main, so nothing goes silent.
+* **Loop** (header, [screenshot](docs/loop.png)): a step grid for the 16 pads of the bank shown on the pad grid (pad 1 at the
+  bottom; pick another bank with the bank buttons). Click a step to light it (a hit), click it again
+  to clear it, drag across steps to paint or erase several; right-click (or shift-click) a step for
+  an accent. Click a row's name to hear and select the pad; right-click it to clear the row.
+  *Time* sets the time signature, *Grid* the step length (1/4, 1/8, 1/16 and their triplets), *Bars*
+  the length. Changing the grid never loses hits: a hit that isn't on the new grid lights its step
+  with a dot in the middle and still plays at its own time. **Play** starts and stops the loop.
+  With **Sync to DAW** on, the loop plays while the DAW's transport runs, at its tempo and lined up
+  with its bars (Play arms it; in the standalone app, which has no transport, it simply runs at the
+  BPM set here). With Sync off it runs at its own **BPM** from the moment you press Play. The loop
+  plays the pads directly (row switches still silence them, chokes work as usual), keeps playing
+  when you load other kits, and is saved with the DAW project. *Stop* in the footer stops it too.
 * **Library** (header): set your library folder once (*Folder…* or *Settings*), and Kaia scans it
   in the background: every `.xpn`, every folder with programs, and every folder of samples, listed
   at the top level. Click an expansion to open it: its *Programs* and *Samples* open with it (click
@@ -181,8 +197,9 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   library and it keeps gliding (*Settings → Library → Touch scrolling fling*: 0 stops when you
   let go, 10 glides furthest; a tap stops it). Drag a sample or pad sideways onto the pads to use
   it. Library items play when you lift your finger, so scrolling stays silent. The *Play* button under the waveform plays the selected pad.
-* **Header**: the open expansion's artwork (click it for its program list), the last MIDI note
-  received with its velocity (it flashes on every hit); click the Kaia logo to open this GitHub page.
+* **Header**: the open expansion's artwork (click it for its program list); click the Kaia logo to
+  open this GitHub page. **Footer**: *Stop* (silences everything and stops the loop), the last MIDI
+  note received with its velocity (it flashes on every hit), the status line and the voice count.
 * **Saving**: the DAW project stores the kit and every pad edit. Samples are referenced from their
   original location, not copied into the project; if you move your library, use **Relink…** and
   point it at the new folder.
@@ -262,7 +279,7 @@ Set `KAIA_DEBUG=1` in the environment to print diagnostics from the plugin to st
 * **Pads are silent in a multi-out setup**: a pad routed to an aux output plays only there if the
   host has that output enabled. Use *Outputs → All pads to Main* to reset.
 * **E-drum pads play the wrong sound**: check *Settings → Drum module* and that your kit is laid
-  out as in the table above; the header and the settings page show the last note received.
+  out as in the table above; the footer and the settings page show the last note received.
   Fix single drums by clicking the pad on the settings page (or with MIDI Learn).
 * **A sound keeps repeating and the voice count climbs**: the sample has loop points and the pad
   is in note-on mode. Loops are off by default; check *Settings → Playback*. *Stop* silences

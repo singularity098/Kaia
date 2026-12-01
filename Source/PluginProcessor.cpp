@@ -93,6 +93,7 @@ KaiaProcessor::KaiaProcessor()
     cachedTriggerXml = triggers.toXml()->toString();
     loader = std::make_unique<LoaderThread>();
     rebuildRuntime();
+    applyLoop();
     setStatus ("Open an MPC program (.xpm, .pgm), expansion (.xpn) or a folder of samples.", false);
     startTimerHz (10);
 }
@@ -171,6 +172,26 @@ void KaiaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 }
     }
 
+    // Where the host's transport is, for the Loop tab
+    {
+        HostTransport transport;
+        if (auto* hostPlayHead = getPlayHead())
+        {
+            if (auto pos = hostPlayHead->getPosition())
+            {
+                if (auto bpm = pos->getBpm())
+                    transport.bpm = *bpm;
+                if (auto ppq = pos->getPpqPosition())
+                {
+                    transport.hasPosition = true;
+                    transport.ppq = *ppq;
+                    transport.playing = pos->getIsPlaying();
+                }
+            }
+        }
+        engine.setHostTransport (transport);
+    }
+
     engine.process (outs, numSamples, midi);
 
     masterGain.setTargetValue ((float) dbToGain (masterParam->load()));
@@ -215,6 +236,25 @@ void KaiaProcessor::timerCallback()
         const juce::ScopedLock sl (stateLock);
         cachedKitXml = xml;
     }
+}
+
+void KaiaProcessor::editLoop (const std::function<void (Loop&)>& edit)
+{
+    auto before = loop;
+    edit (loop);
+    loop.clampSettings();
+    if (loop == before)
+        return;
+    applyLoop();
+}
+
+void KaiaProcessor::applyLoop()
+{
+    engine.setLoop (LoopRuntime::build (loop));
+    engine.setLoopTempo (loop.bpm, loop.syncToHost);
+    auto xml = loop.toXml()->toString();
+    const juce::ScopedLock sl (stateLock);
+    cachedLoopXml = xml;
 }
 
 void KaiaProcessor::rebuildRuntime()
@@ -913,6 +953,19 @@ void KaiaProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.addChildElement (params.release());
 
     {
+        juce::String loopXml;
+        {
+            const juce::ScopedLock sl (stateLock);
+            loopXml = cachedLoopXml;
+        }
+        if (auto l = juce::parseXML (loopXml))
+        {
+            l->setAttribute ("playing", engine.isLoopPlaying());
+            state.addChildElement (l.release());
+        }
+    }
+
+    {
         juce::String triggerXml;
         {
             const juce::ScopedLock sl (stateLock);
@@ -940,6 +993,31 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     editorHeight = xml->getIntAttribute ("editorHeight", editorHeight.load());
     auto pack      = xml->getStringAttribute ("pack");
     disabledRows = xml->getIntAttribute ("disabledRows", 0) & 0xf;
+
+    // The loop: projects without one keep the instance's. The engine takes it right away (lock-free),
+    // the model on the message thread. A synced loop that was playing plays again with the host's
+    // transport; a free-running one waits for Play.
+    if (auto* loopXml = xml->getChildByName ("Loop"))
+    {
+        auto restored = Loop::fromXml (*loopXml);
+        engine.setLoop (LoopRuntime::build (restored));
+        engine.setLoopTempo (restored.bpm, restored.syncToHost);
+        engine.setLoopPlaying (restored.syncToHost && loopXml->getBoolAttribute ("playing", false));
+        {
+            const juce::ScopedLock sl (stateLock);
+            cachedLoopXml = restored.toXml()->toString();
+        }
+        auto applyRestoredLoop = [this, restored]
+        {
+            loop = restored;
+            sendChangeMessage();
+        };
+        if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
+             && juce::MessageManager::getInstance()->isThisTheMessageThread())
+            applyRestoredLoop();
+        else
+            postToMessageThread (std::move (applyRestoredLoop));
+    }
 
     auto* kitXml = xml->getChildByName ("Kit");
     if (kitXml == nullptr)

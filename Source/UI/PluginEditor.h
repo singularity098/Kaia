@@ -7,6 +7,7 @@
 #include "LibraryBrowser.h"
 #include "FileBrowser.h"
 #include "SettingsPanel.h"
+#include "LoopEditor.h"
 
 namespace kaia
 {
@@ -72,7 +73,7 @@ private:
     void chooseFiles (bool folders);
     void chooseSamplesForPad (int pad, KaiaProcessor::AssignMode mode, int layer);
     void chooseRelinkFolder();
-    enum class Panel { PadEditor, Files, Library, Programs, Settings };
+    enum class Panel { PadEditor, Loop, Files, Library, Programs, Settings };
     void showPanel (Panel panel);
     void togglePanel (Panel panel)   { showPanel (currentPanel == panel ? Panel::PadEditor : panel); }
     void chooseLibraryFolder();
@@ -92,7 +93,7 @@ private:
 
     juce::TextButton openButton { "Open" }, browseButton { "Programs" }, prevButton { "<" }, nextButton { ">" };
     juce::TextButton panicButton { "Stop" }, relinkButton { "Relink..." }, routingButton { "Outputs" };
-    juce::TextButton filesButton { "Files" }, libraryButton { "Library" }, settingsButton { "Settings" };
+    juce::TextButton loopButton { "Loop" }, filesButton { "Files" }, libraryButton { "Library" }, settingsButton { "Settings" };
     juce::Label kitLabel, formatLabel, statusLabel, voicesLabel;
     juce::ImageButton coverButton;                 // the open expansion's artwork
     juce::String shownCoverKey;
@@ -122,6 +123,7 @@ private:
     LibraryBrowser library;
     FileBrowser files;
     SettingsPanel settingsPanel;
+    LoopEditor loopEditor;
     Panel currentPanel = Panel::PadEditor;
 
     std::unique_ptr<juce::FileChooser> chooser;
@@ -135,7 +137,7 @@ private:
     void loadWordmark();
 
     juce::Rectangle<int> headerArea, footerArea, progressArea, midiArea;
-    juce::uint32 shownInputNote = 0;     // last MIDI note-on shown in the header
+    juce::uint32 shownInputNote = 0;     // last MIDI note-on shown in the footer
     float midiFlash = 0.0f;
     float shownProgress = 0.0f;
     bool wasLoading = false;

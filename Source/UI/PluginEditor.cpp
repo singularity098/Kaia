@@ -14,7 +14,8 @@ KaiaEditor::KaiaEditor (KaiaProcessor& p)
       browser (p),
       library (p),
       files (p),
-      settingsPanel (p)
+      settingsPanel (p),
+      loopEditor (p)
 {
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (content);
@@ -28,6 +29,8 @@ KaiaEditor::KaiaEditor (KaiaProcessor& p)
     openButton.onClick = [this] { showOpenMenu(); };
     browseButton.setTooltip ("Show the programs of the open expansion or folder");
     browseButton.onClick = [this] { togglePanel (Panel::Programs); };
+    loopButton.setTooltip ("Drum loop: light up steps on a grid to make a pattern with the pads");
+    loopButton.onClick = [this] { togglePanel (Panel::Loop); };
     filesButton.setTooltip ("Explore a folder on disk as it is: hear samples, drag them onto pads, load programs");
     filesButton.onClick = [this] { togglePanel (Panel::Files); };
     libraryButton.setTooltip ("Browse your whole library: presets, expansions, programs, pads and samples");
@@ -38,14 +41,18 @@ KaiaEditor::KaiaEditor (KaiaProcessor& p)
     nextButton.setTooltip ("Next program");
     prevButton.onClick = [this] { processor.stepProgram (-1); };
     nextButton.onClick = [this] { processor.stepProgram (1); };
-    panicButton.setTooltip ("Stop all sounds");
-    panicButton.onClick = [this] { processor.getEngine().allSoundOff(); };
+    panicButton.setTooltip ("Stop all sounds (and the loop)");
+    panicButton.onClick = [this]
+    {
+        processor.setLoopPlaying (false);
+        processor.getEngine().allSoundOff();
+    };
     relinkButton.setTooltip ("Find missing samples in a folder you choose");
     relinkButton.onClick = [this] { chooseRelinkFolder(); };
     routingButton.setTooltip ("Route pads to the plugin's aux outputs for multi-track mixing");
     routingButton.onClick = [this] { showRoutingMenu(); };
 
-    for (auto* b : { &openButton, &filesButton, &libraryButton, &browseButton, &prevButton, &nextButton, &panicButton, &relinkButton, &routingButton, &settingsButton })
+    for (auto* b : { &openButton, &loopButton, &filesButton, &libraryButton, &browseButton, &prevButton, &nextButton, &panicButton, &relinkButton, &routingButton, &settingsButton })
         content.addAndMakeVisible (b);
 
     kitLabel.setFont (uiFont (19.0f, true));
@@ -107,6 +114,13 @@ KaiaEditor::KaiaEditor (KaiaProcessor& p)
     files.onClose = [this] { showPanel (Panel::PadEditor); };
     files.onChooseFolder = [this] { chooseFilesFolder(); };
     content.addChildComponent (files);
+    loopEditor.onPadSelected = [this] (int pad)
+    {
+        processor.selectedPad = pad;
+        padGrid.refresh();
+        padEditor.refresh();
+    };
+    content.addChildComponent (loopEditor);
     settingsPanel.onClose = [this] { showPanel (Panel::PadEditor); };
     settingsPanel.onChooseLibraryFolder = [this] { chooseLibraryFolder(); };
     settingsPanel.onChooseFilesFolder = [this] { chooseFilesFolder(); };
@@ -219,6 +233,8 @@ void KaiaEditor::refreshAll()
     padEditor.refresh();
     if (browser.isVisible())
         browser.refresh();
+    if (loopEditor.isVisible())
+        loopEditor.refresh();
     layoutContent();
     content.repaint();
 }
@@ -229,7 +245,7 @@ void KaiaEditor::timerCallback()
     auto voices = engine.getActiveVoiceCount();
     voicesLabel.setText (juce::String (voices) + (voices == 1 ? " voice" : " voices"), juce::dontSendNotification);
 
-    // Incoming MIDI notes: the header shows the last one and flashes on every hit
+    // Incoming MIDI notes: the footer shows the last one and flashes on every hit
     auto lastNote = engine.getLastInputNote();
     if (lastNote != shownInputNote)
     {
@@ -388,33 +404,29 @@ void KaiaEditor::paintContent (juce::Graphics& g)
             g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
         }
 
-        auto inner = midiArea.reduced (8, 4);
-        if (inner.getWidth() > 96)
-        {
-            auto label = inner.removeFromLeft (30);
-            g.setColour (Colours::textDim);
-            g.setFont (uiFont (10.0f, true));
-            g.drawText ("MIDI", label.removeFromTop (label.getHeight() / 2), juce::Justification::bottomLeft);
-            g.drawText ("NOTE", label, juce::Justification::topLeft);
-        }
+        // One line: "MIDI  38  D1  vel 100"
+        auto inner = midiArea.reduced (8, 2);
+        g.setColour (Colours::textDim);
+        g.setFont (uiFont (10.0f, true));
+        g.drawText ("MIDI", inner.removeFromLeft (28), juce::Justification::centredLeft);
 
         bool any = shownInputNote != 0;
         auto note = (int) (shownInputNote & 0x7f);
-        auto numberArea = inner.removeFromLeft (38);
+        auto numberArea = inner.removeFromLeft (30);
         g.setColour (any ? Colours::text : Colours::textDim);
-        g.setFont (uiFont (22.0f, true));
+        g.setFont (uiFont (17.0f, true));
         if (any && Colours::gradient)
             drawInkText (g, juce::String (note), numberArea, juce::Justification::centred);
         else
             g.drawText (any ? juce::String (note) : juce::String ("--"), numberArea, juce::Justification::centred);
 
-        g.setFont (uiFont (11.0f));
-        g.setColour (Colours::textDim);
         if (any)
         {
-            g.drawText (juce::MidiMessage::getMidiNoteName (note, true, true, 3), inner.removeFromTop (inner.getHeight() / 2),
-                        juce::Justification::bottomRight);
-            g.drawText ("vel " + juce::String (processor.getEngine().getLastInputVelocity()), inner, juce::Justification::topRight);
+            g.setFont (uiFont (11.0f));
+            g.setColour (Colours::textDim);
+            auto velocity = "vel " + juce::String (processor.getEngine().getLastInputVelocity());
+            g.drawText (juce::MidiMessage::getMidiNoteName (note, true, true, 3) + "  " + velocity, inner,
+                        juce::Justification::centredRight, true);
         }
     }
 
@@ -439,7 +451,7 @@ void KaiaEditor::layoutContent()
 {
     auto r = content.getLocalBounds();
     headerArea = r.removeFromTop (64);
-    footerArea = r.removeFromBottom (32);
+    footerArea = r.removeFromBottom (40);
 
     auto h = headerArea.reduced (12, 10);
     logoLink.setBounds (headerArea.withWidth (kLogoWidth).reduced (12, 10));
@@ -447,6 +459,8 @@ void KaiaEditor::layoutContent()
     auto nav = [&h] (juce::Component& c, int w) { c.setBounds (h.removeFromLeft (w).withSizeKeepingCentre (w, 38)); };
     // Tabs; the program arrows sit next to Programs, which they step through
     nav (openButton, 66);
+    h.removeFromLeft (6);
+    nav (loopButton, 60);
     h.removeFromLeft (6);
     nav (filesButton, 62);
     h.removeFromLeft (6);
@@ -459,12 +473,7 @@ void KaiaEditor::layoutContent()
     nav (nextButton, 34);
     h.removeFromLeft (14);
 
-    auto narrow = h.getWidth() < 520;     // near the minimum editor width
     masterSlider.setBounds (h.removeFromRight (52).withTrimmedBottom (10).expanded (0, 6));
-    h.removeFromRight (8);
-    panicButton.setBounds (h.removeFromRight (58).reduced (0, 4));
-    h.removeFromRight (10);
-    midiArea = h.removeFromRight (narrow ? 104 : 124).reduced (0, 1);
     h.removeFromRight (12);
 
     if (coverButton.isVisible() && h.getWidth() >= 220)
@@ -479,7 +488,13 @@ void KaiaEditor::layoutContent()
     kitLabel.setBounds (h.removeFromTop (22));
     formatLabel.setBounds (h);
 
+    // Footer: Stop and the last MIDI note on the left, status in the middle, tools on the right
     auto f = footerArea.reduced (12, 5);
+    auto narrow = f.getWidth() < 860;     // near the minimum editor width
+    panicButton.setBounds (f.removeFromLeft (58));
+    f.removeFromLeft (8);
+    midiArea = f.removeFromLeft (narrow ? 132 : 158);
+    f.removeFromLeft (12);
     routingButton.setBounds (f.removeFromRight (84));
     f.removeFromRight (6);
     settingsButton.setBounds (f.removeFromRight (84));
@@ -489,7 +504,7 @@ void KaiaEditor::layoutContent()
         relinkButton.setBounds (f.removeFromRight (84));
         f.removeFromRight (6);
     }
-    progressArea = f.removeFromRight (120).reduced (0, 7);
+    progressArea = f.removeFromRight (narrow ? 80 : 120).reduced (0, 11);
     f.removeFromRight (10);
     voicesLabel.setBounds (f.removeFromRight (70));
     f.removeFromRight (10);
@@ -505,6 +520,7 @@ void KaiaEditor::layoutContent()
     library.setBounds (body);
     files.setBounds (body);
     settingsPanel.setBounds (body);
+    loopEditor.setBounds (body);
 }
 
 //==============================================================================
@@ -516,6 +532,8 @@ void KaiaEditor::showPanel (Panel panel)
     library.setVisible (panel == Panel::Library);
     files.setVisible (panel == Panel::Files);
     settingsPanel.setVisible (panel == Panel::Settings);
+    loopEditor.setVisible (panel == Panel::Loop);
+    loopButton.setToggleState (panel == Panel::Loop, juce::dontSendNotification);
     browseButton.setToggleState (panel == Panel::Programs, juce::dontSendNotification);
     libraryButton.setToggleState (panel == Panel::Library, juce::dontSendNotification);
     filesButton.setToggleState (panel == Panel::Files, juce::dontSendNotification);

@@ -1498,6 +1498,182 @@ static void testDisabledRows()
     CHECK (rt->pads[12].numLayers == 1, "keygroup programs ignore disabled rows");
 }
 
+// First sample at or after `from` where the main output isn't silent, -1 if none
+static int firstSound (Render& out, int from = 0)
+{
+    auto* d = out.get (0, 0);
+    for (int i = from; i < out.numSamples; ++i)
+        if (std::abs (d[i]) > 1.0e-6f)
+            return i;
+    return -1;
+}
+
+static void testLoop()
+{
+    SECTION ("Loop tab: pattern model and sequencer");
+    {
+        Loop loop;
+        CHECK (loop.numSteps() == 16 && loop.stepTicks() == 12, "4/4, one bar of 16ths = 16 steps");
+        loop.grid = LoopGrid::SixteenthTriplet;
+        CHECK (loop.numSteps() == 24, "16th triplets: 24 steps in 4/4 (" << loop.numSteps() << ")");
+        loop.grid = LoopGrid::QuarterTriplet;
+        loop.numerator = 3;
+        CHECK (loop.numSteps() == 5, "3/4 in quarter triplets: 4.5 steps, the last one short (" << loop.numSteps() << ")");
+        loop.numerator = 7;
+        loop.denominator = 8;
+        loop.grid = LoopGrid::Eighth;
+        loop.bars = 2;
+        CHECK (loop.numSteps() == 14 && loop.stepsPerBeat() == 1, "7/8, two bars of 8ths = 14 steps");
+
+        Loop l2;
+        l2.setCell (0, 1, Loop::kNormalVelocity);            // tick 12
+        l2.setCell (3, 4, Loop::kAccentVelocity);            // tick 48
+        CHECK (l2.cellVelocity (0, 1) == 100 && l2.cellVelocity (3, 4) == 127 && l2.cellVelocity (0, 0) == 0, "cells set");
+        l2.grid = LoopGrid::Eighth;
+        bool offGrid = false;
+        CHECK (l2.cellVelocity (0, 0, &offGrid) == 100 && offGrid, "a 16th hit shows (off the grid) in the 8th grid");
+        l2.grid = LoopGrid::Sixteenth;
+        CHECK (l2.cellVelocity (0, 1) == 100, "changing the grid keeps the hits");
+        l2.setCell (0, 1, 0);
+        CHECK (l2.cellVelocity (0, 1) == 0 && l2.hits.size() == 1, "clearing a cell removes its hit");
+        l2.setCell (0, 2, 90);
+        l2.setCell (0, 2, 80);
+        CHECK (l2.hits.size() == 2 && l2.cellVelocity (0, 2) == 80, "one hit per cell");
+
+        l2.numerator = 5;
+        l2.bpm = 97.5;
+        l2.syncToHost = false;
+        l2.grid = LoopGrid::EighthTriplet;
+        auto back = Loop::fromXml (*l2.toXml());
+        CHECK (back == l2, "loop survives XML");
+
+        juce::XmlElement bad ("Loop");
+        bad.setAttribute ("numerator", 99);
+        bad.setAttribute ("denominator", 3);
+        bad.setAttribute ("bars", -4);
+        bad.setAttribute ("grid", 42);
+        bad.setAttribute ("bpm", 1.0e9);
+        bad.setAttribute ("hits", "0:0:100 0:0:100 -5:1:100 12:999:100 24:2:0 garbage 36:3:127");
+        auto clamped = Loop::fromXml (bad);
+        CHECK (clamped.numerator == 16 && clamped.denominator == 4 && clamped.bars == 1 && clamped.bpm == 300.0
+               && (int) clamped.grid < kNumLoopGrids, "bad loop settings are clamped");
+        CHECK (clamped.hits.size() == 2, "bad and duplicate hits are dropped (" << (int) clamped.hits.size() << ")");
+    }
+
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    addTonePad (kit, samples, 0, 200.0, 0.2);
+    addTonePad (kit, samples, 1, 400.0, 0.2);
+    addTonePad (kit, samples, 2, 300.0, 3.0);
+    kit.pads[2].trigger = TriggerMode::NoteOn;
+
+    // Own tempo: 120 BPM = 22050 samples per quarter at 44.1 kHz
+    {
+        SamplerEngine engine;
+        engine.prepare (44100.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        Loop loop;
+        loop.syncToHost = false;
+        loop.bpm = 120.0;
+        loop.setCell (1, 8, 100);                 // pad A02 on beat 3 (tick 96)
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopTempo (loop.bpm, loop.syncToHost);
+        render (engine, {}, 0.1, 44100.0);
+        auto silent = render (engine, {}, 0.2, 44100.0);
+        CHECK (firstSound (silent) < 0, "nothing plays before Play");
+
+        engine.setLoopPlaying (true);
+        auto out = render (engine, {}, 2.2, 44100.0, 256, true);
+        auto onset = firstSound (out);
+        CHECK (std::abs (onset - 44100) <= 1, "the hit on beat 3 plays two quarters after Play (sample " << onset << ")");
+        CHECK (trackedAllocations.load() == 0, "the sequencer doesn't allocate");
+        CHECK (std::abs (freqAt (out, onset + 500, 3000) - 400.0) < 5, "the hit plays its pad");
+        auto second = firstSound (out, onset + (int) (0.3 * 44100));
+        CHECK (second < 0, "one hit per bar (" << second << ")");
+        CHECK (engine.getPadHitCount (1) == 1 && engine.getPadHitCount (0) == 0, "the hit counts as a pad hit");
+        out = render (engine, {}, 2.0, 44100.0, 512);
+        onset = firstSound (out);
+        CHECK (std::abs (onset - (88200 + 44100 - (int) (2.2 * 44100.0))) <= 1, "the loop wraps around (" << onset << ")");
+
+        // Tempo change and stop
+        engine.setLoopPlaying (false);
+        render (engine, {}, 0.3, 44100.0);
+        engine.setLoopTempo (60.0, false);
+        engine.setLoopPlaying (true);
+        out = render (engine, {}, 2.2, 44100.0, 300);
+        onset = firstSound (out);
+        CHECK (std::abs (onset - 88200) <= 1, "Play restarts from the top; 60 BPM doubles the time (" << onset << ")");
+        engine.setLoopPlaying (false);
+        out = render (engine, {}, 4.5, 44100.0);
+        CHECK (firstSound (out, (int) (0.3 * 44100)) < 0, "Stop stops the loop");
+
+        // Note-on pads are let go of after one step
+        engine.setLoopTempo (120.0, false);
+        Loop gate;
+        gate.syncToHost = false;
+        gate.setCell (2, 0, 127);
+        engine.setLoop (LoopRuntime::build (gate));
+        engine.setLoopPlaying (true);
+        out = render (engine, {}, 0.5, 44100.0);
+        CHECK (rms (out.get (0, 0), 1000, 3000) > 0.05, "a note-on pad plays");
+        CHECK (rms (out.get (0, 0), 7000, 4000) < 1.0e-4, "and is released after a 16th (" << rms (out.get (0, 0), 7000, 4000) << ")");
+        engine.setLoopPlaying (false);
+        render (engine, {}, 0.2, 44100.0);
+        engine.collectGarbage();
+    }
+
+    // Synced to the host: positions come from the host's ppq, nothing plays while it's stopped
+    {
+        SamplerEngine engine;
+        engine.prepare (44100.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        Loop loop;
+        loop.setCell (0, 8, 100);                 // tick 96 = ppq 2.0
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopTempo (90.0, true);
+        engine.setLoopPlaying (true);
+
+        auto run = [&engine] (double startPpq, bool playing, double seconds, int block)
+        {
+            Render r;
+            r.numSamples = (int) (seconds * 44100.0);
+            r.ch.assign (SamplerEngine::kNumOutputs * 2, std::vector<float> ((size_t) r.numSamples + (size_t) block, 0.0f));
+            juce::MidiBuffer midi;
+            OutputBus outs[SamplerEngine::kNumOutputs];
+            auto ppq = startPpq;
+            for (int pos = 0; pos < r.numSamples; pos += block)
+            {
+                auto n = juce::jmin (block, r.numSamples - pos);
+                for (int o = 0; o < SamplerEngine::kNumOutputs; ++o)
+                    outs[o] = { r.get (o, 0) + pos, r.get (o, 1) + pos };
+                HostTransport t;
+                t.hasPosition = true;
+                t.playing = playing;
+                t.ppq = ppq;
+                t.bpm = 120.0;
+                engine.setHostTransport (t);
+                engine.process (outs, n, midi);
+                if (playing)
+                    ppq += n / 22050.0;
+            }
+            return r;
+        };
+
+        auto out = run (1.0, false, 1.0, 256);
+        CHECK (firstSound (out) < 0, "a synced loop waits for the host to play");
+        CHECK (engine.getLoopPosition() < 0.0f && engine.isFollowingHost(), "waiting is reported");
+        out = run (1.0, true, 1.0, 333);
+        auto onset = firstSound (out);
+        CHECK (std::abs (onset - 22050) <= 1, "the host's position and tempo place the hit (" << onset << ")");
+        CHECK (std::abs (engine.getLoopTempo() - 120.0f) < 0.01f && engine.isTempoFromHost(), "the host's tempo is used");
+        out = run (6.0 - 1.0 / 22050.0 * 100.0, true, 0.5, 64);     // bar 2, ppq 6 = tick 96 of the loop again
+        onset = firstSound (out);
+        CHECK (std::abs (onset - 100) <= 1, "position follows the host's jumps (" << onset << ")");
+        engine.setLoopPlaying (false);
+        engine.collectGarbage();
+    }
+}
+
 static void testPreview()
 {
     SECTION ("Library preview");
@@ -1817,6 +1993,7 @@ int main (int argc, char** argv)
     testTriggerMap();
     testPreview();
     testDisabledRows();
+    testLoop();
     testLibrary();
     testUserFiles();
     testRealFiles (realData);
