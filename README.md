@@ -122,12 +122,14 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
 
 | CMake option | Default | |
 |---|---|---|
+| `KAIA_BUILD_PLUGIN` | ON | the plugins and the standalone app (OFF: tests only, builds in about a minute) |
 | `KAIA_BUILD_CLAP` | ON | CLAP plugin |
 | `KAIA_BUILD_TESTS` | ON | `KaiaTests`: parser and engine tests |
 | `KAIA_PORTABLE_LINUX` | OFF | static libstdc++ and a glibc 2.35 baseline, for redistributable binaries |
 | `KAIA_BUILD_HOST_TEST` | OFF | developer tools: host test harness and UI snapshot renderer |
 | `KAIA_BUILD_FUZZERS` | OFF | libFuzzer targets for the file readers (clang only, see `Tests/Fuzz/README.md`) |
-| `KAIA_JUCE_DIR` | | use a local JUCE checkout instead of downloading |
+| `KAIA_JUCE_DIR` | | use a local JUCE checkout instead of downloading (checked, not patched) |
+| `KAIA_CLAP_EXT_DIR` | | use a local clap-juce-extensions checkout instead of downloading |
 
 ## Using Kaia
 
@@ -138,19 +140,23 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   them onto the window. Recent files are under *Open → Recent*.
 * **Programs** lists every program in the open expansion or folder; click one or use the arrow
   keys to switch kits. `<` and `>` step through them.
-* **Pads**: click to play (higher on the pad = harder hit). Right-click for load/copy/paste/clear,
-  or *Clone pad from* to copy another pad's samples and settings onto it (it keeps its own note).
+* **Pads**: click to play (higher on the pad = harder hit). Right-click to load samples, add
+  layers, copy/paste or clear the pad, or *Clone pad from* to copy another pad's samples and
+  settings onto it (it keeps its own note). *Open → New empty kit* starts from blank pads.
   Drop audio files on a pad to replace its sample; several files become round-robin layers.
 * **Switching pads off**: the power button above pad 16 enters on/off mode. Tap pads to switch
   them off or on (in every bank: switching off A05 also switches off B05, C05, ...); the power
-  buttons that appear right of the pads switch a whole row. Press the power button above the pads again to play them again. Pads that are off grey out
-  and ignore MIDI. They stay off when you load other kits and are saved with the DAW project (not
+  buttons that appear right of the pads switch a whole row. Press the power button above the pads
+  again to play them again. Pads that are off grey out and ignore MIDI. (Not in keygroup programs.) They stay off when you load other kits and are saved with the DAW project (not
   with presets), so Kaia can play just the kick, snare and hi-hat of every kit on top of another
   drum instrument.
-* **Pad editor**: level, pan, tune, velocity sensitivity, envelope, filter, trigger mode, layer
-  mode, choke group, output and mono/poly, plus per-layer velocity range, level, tuning, pan and
-  reverse. Double-click a layer to replace its sample.
-* **Outputs** routes pads to Aux 1–16 for separate mixer channels. In VST3 hosts, enable the
+* **Pad editor**: level, pan, tune, velocity → level and velocity → cutoff, envelope, filter,
+  trigger mode, layer mode, choke group, output, mono/poly, mute (**M**) and solo (**S**), plus
+  per-layer velocity range, level, tuning, pan and reverse. Double-click a layer to replace its
+  sample; the *Play* button under the waveform plays the pad.
+* **Outputs** (footer) routes pads to Aux 1–16 for separate mixer channels: all pads to Main,
+  pads 1–16 of each bank to Aux 1–16, or each loaded pad to its own aux output (or set a single
+  pad's output in the pad editor). In VST3 hosts, enable the
   plugin's extra outputs (Reaper: pin connector; Bitwig: add chains per output). LV2 and CLAP
   always expose all 17 outputs. If an aux output is switched off in the host, its pads play through
   Main, so nothing goes silent.
@@ -235,10 +241,10 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   TD-10: 36 kick, 38 snare, 40 rim, 37 cross-stick, toms 41/39 → A09 up to 48/50 → A12, 42/22
   closed hi-hat, 46/26 open hi-hat, 44 pedal, 57 → A07 crash 1, 49/51/59 → A13 ride,
   53 → A14 bell, 55 → A16 crash 2, 52 and 10 → A15.
-  Supported (oldest first): Alesis DM10/Surge/Command/Nitro/Turbo/Debut/Strike/Crimson/Strata,
-  Roland TD-10/8/6/20/3/12/4/9/30/15/11/1/25/50/17/27/07/02 and VAD, Yamaha DTX700/900, DTX400,
-  DTX502, DTX-PRO and DTX6–DTX10, and the General MIDI drum map (EFNOTE, Simmons, ATV, Millenium and most others). These are the
-  factory default notes. Keygroup (melodic) programs always keep their own key ranges.
+  Supported (oldest first): Alesis DM10/Surge/Command/Nitro/Turbo/Debut/Strike/Crimson II/Strata,
+  Roland TD-10/8/6/20/3/12/4/9/30/15/11/1/25/50(X)/17/27/07/02 and VAD (V71/V51/V31), Yamaha
+  DTX700/900, DTX400/402, DTX502, DTX-PRO(X) and DTX6/8/10, and the General MIDI drum map
+  (EFNOTE, Simmons, ATV, Millenium and most others). These are the factory default notes. Keygroup (melodic) programs always keep their own key ranges.
 * **Your own drum maps**: the settings page shows which notes play each pad and the last note
   received. Click a pad there to *Learn* a note (hit the drum), type its notes, or remove them;
   a note can play several pads. *Save as custom map…* stores the result under your own name in
@@ -268,9 +274,11 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   library and it keeps gliding (*Settings → Library → Touch scrolling fling*: 0 stops when you
   let go, 10 glides furthest; a tap stops it). Drag a sample or pad sideways onto the pads to use
   it. Library items play when you lift your finger, so scrolling stays silent. The *Play* button under the waveform plays the selected pad.
-* **Header**: the open expansion's artwork (click it for its program list); click the Kaia logo to
-  open this GitHub page. **Footer**: *Stop* (silences everything and stops the loop), the last MIDI
-  note received with its velocity (it flashes on every hit), the status line and the voice count.
+* **Header**: the open expansion's artwork (click it for its program list), the kit's name and
+  format, and the master volume; click the Kaia logo to open this GitHub page. **Footer**: *Stop*
+  (silences everything and stops the loop), the last MIDI note received with its velocity (it
+  flashes on every hit), the status line, the voice count, *Relink…* (when samples are missing),
+  *Settings* and *Outputs*.
 * **Saving**: the DAW project stores the kit and every pad edit. Samples are referenced from their
   original location, not copied into the project; if you move your library, use **Relink…** and
   point it at the new folder.
@@ -293,8 +301,8 @@ Settings, presets and the library index live in one folder:
 * Android: the app's private folder (`files/kaia/`, removed when the app is uninstalled); the
   current session is kept there as `session.kaiastate`
 
-`settings.xml` (recent files, library and Files tab folders, drum module, learned notes, colours,
-loops, library view and fling),
+`settings.xml` (recent files, library and Files tab folders, drum module and edited notes, learned
+notes, hi-hat choke, theme and pad tint, window zoom, sample loops, library view and fling),
 `presets/*.kaiapreset`, `drum-maps/*.kaiamap` (your own drum maps), `favourites.txt` (starred
 library programs and samples), `midi/` (Loop patterns dragged out as MIDI files) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
 they are moved automatically. Kaia never writes anywhere else, and in particular never into your
@@ -368,9 +376,10 @@ checklist.
 ## License
 
 Kaia is free software under the GNU Affero General Public License v3 (see `LICENSE`). It uses
-JUCE (AGPLv3), the VST3 SDK (GPLv3 option), the LV2 headers (ISC) and CLAP with
-clap-juce-extensions (MIT), and the Jost font (SIL Open Font License). The logo's wordmark is drawn from the Michroma font
-(SIL Open Font License). See [THIRD_PARTY.md](THIRD_PARTY.md).
+JUCE (AGPLv3), the VST3 SDK (GPLv3 option), the LV2 headers (ISC), CLAP with
+clap-juce-extensions (MIT), Google's Oboe on Android (Apache 2.0), and the Jost and IBM Plex Mono
+fonts (SIL Open Font License). The logo's wordmark is drawn from the Michroma font (SIL Open Font
+License). See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 MPC is a trademark of inMusic Brands. Kaia is an independent project, not affiliated with or
 endorsed by Akai Professional or inMusic.
