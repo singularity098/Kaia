@@ -117,6 +117,9 @@ private fun outputPath(info: JSONObject): String {
     }
 }
 
+/** The system properties aaudio.mmap_policy / aaudio.mmap_exclusive_policy */
+private fun mmapPolicyName(p: Int) = when (p) { 1 -> "never"; 2 -> "auto"; 3 -> "always"; else -> "not set" }
+
 @Composable
 private fun AudioSettings() {
     val c = Kaia.colors
@@ -141,6 +144,18 @@ private fun AudioSettings() {
             Native.setBufferBursts(bursts)
             Native.stopAudio(); Native.startAudio()
         }, Modifier.width(240.dp))
+    }
+    if (running && info.optBoolean("aaudio")) {
+        var askForMMap by remember { mutableStateOf(KaiaStore.setting("askForMMap", "0") == "1") }
+        KToggle("Ask for the direct (MMAP) path even where the phone turns it off for apps (experimental: " +
+                "if it crackles, switch it off)", askForMMap, {
+            askForMMap = it
+            KaiaStore.setSetting("askForMMap", if (it) "1" else "0")
+            Native.setAskForMMap(it)
+            Native.stopAudio(); Native.startAudio()
+        })
+        KText("Phone's MMAP policy: ${mmapPolicyName(info.optInt("mmapPolicy"))}, exclusive: " +
+              mmapPolicyName(info.optInt("mmapExclusivePolicy")), style = Kaia.type.small, color = c.textDim)
     }
     Spacer(Modifier.height(8.dp))
     var latencyTest by remember { mutableStateOf(false) }

@@ -2,12 +2,41 @@
 #include "AudioHost.h"
 #include "MidiOut.h"
 #include <android/log.h>
+#include <sys/system_properties.h>
+#include <dlfcn.h>
 #include <cmath>
 #include <ctime>
 #include <thread>
 
 namespace kaia
 {
+
+namespace
+{
+    int intProperty (const char* name)
+    {
+        char value[PROP_VALUE_MAX] = {};
+        return __system_property_get (name, value) > 0 ? atoi (value) : 0;
+    }
+
+    // AAudio's MMAP policy for this process: 0 = unspecified (the phone's own), 2 = auto. A test
+    // function of libaaudio (not in the NDK headers), so looked up at run time.
+    void setMMapPolicy (int policy)
+    {
+        using Fn = int32_t (*) (int32_t);
+        static Fn fn = []
+        {
+            auto* lib = dlopen ("libaaudio.so", RTLD_NOW);
+            return lib != nullptr ? (Fn) dlsym (lib, "AAudio_setMMapPolicy") : nullptr;
+        }();
+        if (fn != nullptr)
+        {
+            auto r = fn (policy);
+            if (r != 0)
+                __android_log_print (ANDROID_LOG_WARN, "Kaia", "AAudio_setMMapPolicy (%d) failed: %d", policy, (int) r);
+        }
+    }
+}
 
 AudioHost::AudioHost (KaiaProcessor& p, MidiOut& out) : processor (p), midiOut (out)
 {
@@ -31,6 +60,8 @@ bool AudioHost::start()
 
 bool AudioHost::openStream()
 {
+    setMMapPolicy (askForMMap ? 2 : 0);
+
     oboe::AudioStreamBuilder builder;
     builder.setDirection (oboe::Direction::Output)
            ->setPerformanceMode (oboe::PerformanceMode::LowLatency)
@@ -57,6 +88,10 @@ bool AudioHost::openStream()
     }
 
     s->setBufferSizeInFrames (s->getFramesPerBurst() * bufferBursts);
+
+    // Lets Android raise the CPU clock for the callback thread from the callbacks' own timing (ADPF,
+    // Android 12+; a no-op where the phone doesn't have it), so short buffers drop out less
+    s->setPerformanceHintEnabled (true);
 
     const auto rate = (double) s->getSampleRate();
     processor.setRateAndBufferSizeDetails (rate, kMaxBlock);
@@ -121,6 +156,9 @@ AudioHost::Info AudioHost::getInfo()
     info.aaudio = stream->getAudioApi() == oboe::AudioApi::AAudio;
     info.exclusive = stream->getSharingMode() == oboe::SharingMode::Exclusive;
     info.mmap = info.aaudio ? (oboe::OboeExtensions::isMMapUsed (stream.get()) ? 1 : 0) : -1;
+    info.mmapPolicy = intProperty ("aaudio.mmap_policy");
+    info.mmapExclusivePolicy = intProperty ("aaudio.mmap_exclusive_policy");
+    info.askForMMap = askForMMap;
     return info;
 }
 

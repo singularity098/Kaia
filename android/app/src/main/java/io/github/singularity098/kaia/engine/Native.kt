@@ -26,6 +26,7 @@ object Native {
     @JvmStatic external fun stopAudio()
     @JvmStatic external fun isAudioRunning(): Boolean
     @JvmStatic external fun setBufferBursts(bursts: Int)
+    @JvmStatic external fun setAskForMMap(ask: Boolean)
     @JvmStatic external fun audioInfo(): String
     /** Latency test: microphone on/off (needs RECORD_AUDIO), its peak level since the last call */
     @JvmStatic external fun latencyStartMic(): Boolean

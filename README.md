@@ -79,6 +79,9 @@ sources), with a native Jetpack Compose interface:
 * Audio goes out through AAudio in low-latency, exclusive mode where the device supports it; the
   buffer is 2 bursts by default (Settings: 1 to 4, with the measured output latency, dropouts and
   whether Android granted the exclusive/MMAP path or mixes Kaia through the shared system mixer).
+  Kaia asks Android to speed up the CPU for its audio thread where the phone supports it (ADPF).
+  Phones that keep apps on the shared mixer: try *Ask for the direct (MMAP) path* in Settings
+  (experimental; it shows the phone's own MMAP policy, and helps only if the hardware has the path).
 * Settings → *Measure tap-to-sound latency*: tap the test pad and Kaia beeps through the same path
   as a pad hit. With the microphone (asked for only here) it hears the tap and the beep and reports
   the whole delay, as Google's OboeTester does; from Android's audio timestamps it also reports the

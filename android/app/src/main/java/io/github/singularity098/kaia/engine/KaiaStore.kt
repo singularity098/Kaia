@@ -73,6 +73,7 @@ object KaiaStore {
         themeIndex = themeIndexFromSettings()
         tintPads = Native.getSetting("tintPads", "0").let { it == "1" || it == "true" }
         Native.setBufferBursts(setting("bufferBursts", "2").toIntOrNull() ?: 2)
+        Native.setAskForMMap(setting("askForMMap", "0") == "1")
         restoreSession()
         refreshAll()
     }

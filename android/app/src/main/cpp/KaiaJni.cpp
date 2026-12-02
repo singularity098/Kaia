@@ -157,6 +157,7 @@ KAIA_JNI (jboolean, startAudio) (JNIEnv*, jclass)         { return session->audi
 KAIA_JNI (void, stopAudio) (JNIEnv*, jclass)              { session->audio->stop(); }
 KAIA_JNI (jboolean, isAudioRunning) (JNIEnv*, jclass)     { return session->audio->isRunning(); }
 KAIA_JNI (void, setBufferBursts) (JNIEnv*, jclass, jint b){ session->audio->setBufferBursts (b); }
+KAIA_JNI (void, setAskForMMap) (JNIEnv*, jclass, jboolean a) { session->audio->setAskForMMap (a); }
 KAIA_JNI (void, panic) (JNIEnv*, jclass)                  { proc().getEngine().allSoundOff(); proc().stopPreview(); }
 
 KAIA_JNI (jstring, audioInfo) (JNIEnv* env, jclass)
@@ -173,6 +174,9 @@ KAIA_JNI (jstring, audioInfo) (JNIEnv* env, jclass)
     o->setProperty ("aaudio", i.aaudio);
     o->setProperty ("exclusive", i.exclusive);
     o->setProperty ("mmap", i.mmap);
+    o->setProperty ("mmapPolicy", i.mmapPolicy);
+    o->setProperty ("mmapExclusivePolicy", i.mmapExclusivePolicy);
+    o->setProperty ("askForMMap", i.askForMMap);
     return jjson (env, juce::var (o));
 }
 

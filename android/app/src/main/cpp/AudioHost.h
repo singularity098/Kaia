@@ -28,7 +28,8 @@ public:
             midi.addEvent (data + i, 3, 0);
     }
     void setBufferBursts (int) noexcept         {}
-    struct Info { int sampleRate = 0, framesPerBurst = 0, bufferFrames = 0, xruns = 0; double latencyMs = 0.0; bool lowLatency = false, aaudio = false, exclusive = false; int mmap = -1; };
+    void setAskForMMap (bool) noexcept          {}
+    struct Info { int sampleRate = 0, framesPerBurst = 0, bufferFrames = 0, xruns = 0; double latencyMs = 0.0; bool lowLatency = false, aaudio = false, exclusive = false; int mmap = -1, mmapPolicy = 0, mmapExclusivePolicy = 0; bool askForMMap = false; };
     Info getInfo()                              { Info i; i.sampleRate = 48000; i.framesPerBurst = 192; i.bufferFrames = 384; return i; }
     static constexpr double kTestToneHz = 2000.0;
     uint32_t requestTestTone() noexcept         { return 0; }
@@ -78,6 +79,11 @@ public:
     // 0 = let the device choose. Takes effect on the next start().
     void setBufferBursts (int bursts) noexcept  { bufferBursts = juce::jlimit (1, 8, bursts); }
 
+    // Overrides the phone's MMAP policy for this app (AAudio's AAudio_setMMapPolicy, as OboeTester
+    // does): AAudio then takes the MMAP path whenever the hardware offers one, even where the system
+    // property turns it off for apps. Off = the phone's own policy. Takes effect on the next start().
+    void setAskForMMap (bool ask) noexcept      { askForMMap = ask; }
+
     struct Info
     {
         int sampleRate = 0, framesPerBurst = 0, bufferFrames = 0, xruns = 0;
@@ -85,6 +91,9 @@ public:
         bool lowLatency = false, aaudio = false;
         bool exclusive = false;    // Android granted the output exclusively (no system mixer)
         int mmap = -1;             // 1 = MMAP path (the app writes straight into the device's buffer), 0 = no, -1 = unknown
+        int mmapPolicy = 0;        // system properties aaudio.mmap_policy / aaudio.mmap_exclusive_policy:
+        int mmapExclusivePolicy = 0; //   0 not set, 1 never, 2 auto, 3 always
+        bool askForMMap = false;
     };
     Info getInfo();
 
@@ -115,6 +124,7 @@ private:
     juce::MidiBuffer midi;
     int numChannels = 2;
     int bufferBursts = 2;
+    bool askForMMap = false;
 
     std::atomic<int64_t> renderedFrames { 0 };        // frames this stream's callbacks produced
     std::atomic<uint32_t> toneRequests { 0 }, toneStartedSeq { 0 };

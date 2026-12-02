@@ -386,7 +386,11 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   unless documented otherwise. `KAIA_CONFIG_DIR` = the app's `files/kaia`.
 * Audio: `AudioHost` (Oboe, LowLatency + Exclusive, float stereo, `Usage::Game`) calls
   `processBlock` in blocks of at most 1024 with a preallocated buffer. Settings' audio line shows the
-  sharing mode granted and MMAP (`oboe::OboeExtensions::isMMapUsed`).
+  sharing mode granted and MMAP (`oboe::OboeExtensions::isMMapUsed`), plus the system properties
+  `aaudio.mmap_policy` / `aaudio.mmap_exclusive_policy`. The stream has Oboe's performance hint on
+  (`setPerformanceHintEnabled`, ADPF). Setting `askForMMap` (off by default, experimental) calls
+  libaaudio's `AAudio_setMMapPolicy (AUTO)` (dlsym, as OboeTester) before opening, for phones whose
+  property keeps apps off MMAP; off = policy unspecified (the phone's own).
   Latency test (Settings, `LatencyTest.kt`): `latencyTap` asks `AudioHost` for a 30 ms 2 kHz beep that
   starts with the next callback (where a pad hit would); `testToneTime` turns its frame into speaker
   time with Oboe's timestamp (own frame counter `renderedFrames` mapped to `getFramesWritten()`, which
