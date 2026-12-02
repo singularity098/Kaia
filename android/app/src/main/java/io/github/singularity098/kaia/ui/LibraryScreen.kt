@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -90,6 +92,25 @@ private object Covers {
 }
 
 /**
+ * What the Library tab shows (open packs, search, tile pack, scroll positions). Kept for the
+ * life of the process, outside composition, so switching to another tab and back (or rotating
+ * between the phone and tablet layouts) returns to the same view.
+ */
+private object LibraryView {
+    var query by mutableStateOf("")
+    var favOnly by mutableStateOf(false)
+    var openPack by mutableStateOf(-1)
+    val expanded = mutableStateMapOf<String, Boolean>()
+    val listState = LazyListState()
+    val searchState = LazyListState()
+    val tileState = LazyGridState()
+    val packState = LazyListState()
+    /** Pack contents read while building the list (not state), valid for one library version */
+    var contents = HashMap<Int, PackContents>()
+    var contentsVersion = -1
+}
+
+/**
  * The Library tab: the packs found in the library folder (expansions, program folders, sample
  * folders), presets above them. Tap a program to load it, a sample or a program's pad to hear it;
  * the menus put them on the selected pad. Search words and the star filter show flat results.
@@ -102,19 +123,23 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
     val status = remember(version) { KaiaStore.libraryStatus() }
     val packs = remember(version) { KaiaStore.libraryPacks() }
     val presets = remember(KaiaStore.filesVersion) { KaiaStore.presets() }
-    var query by remember { mutableStateOf("") }
-    var favOnly by remember { mutableStateOf(false) }
+    val view = LibraryView
+    var query by view::query
+    var favOnly by view::favOnly
     var tiles by remember { mutableStateOf(KaiaStore.setting("libraryView", "list") == "tiles") }
     var choosingFolder by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var favVersion by remember { mutableStateOf(0) }
-    val expanded = remember { mutableStateMapOf<String, Boolean>() }
-    val contents = remember(version) { HashMap<Int, PackContents>() }   // read while building the list, not state
+    val expanded = view.expanded
+    if (view.contentsVersion != version) { view.contents = HashMap(); view.contentsVersion = version }
+    val contents = view.contents
 
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchField(query, { query = it }, "Search programs and samples", Modifier.weight(1f))
-            SmallIcon(if (favOnly) Icons.Default.Star else Icons.Default.StarBorder, "Favourites", if (favOnly) c.accent else c.textDim) { favOnly = !favOnly }
+            SearchField(query, { query = it; view.searchState.requestScrollToItem(0) }, "Search programs and samples", Modifier.weight(1f))
+            SmallIcon(if (favOnly) Icons.Default.Star else Icons.Default.StarBorder, "Favourites", if (favOnly) c.accent else c.textDim) {
+                favOnly = !favOnly; view.searchState.requestScrollToItem(0)
+            }
             SmallIcon(if (tiles) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView, "View") {
                 tiles = !tiles; KaiaStore.setSetting("libraryView", if (tiles) "tiles" else "list")
             }
@@ -152,7 +177,7 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
                 }
             }
             val r = results
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = view.searchState) {
                 if (r == null) item { KText("Searching…", Modifier.padding(12.dp), color = c.textDim) }
                 else {
                     if (r.programs.isEmpty() && r.samples.isEmpty()) item { KText("Nothing found.", Modifier.padding(12.dp), color = c.textDim) }
@@ -168,23 +193,25 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
             }
         } else if (tiles) {
             val columns = remember(favVersion) { KaiaStore.setting("libraryColumns", if (wide) "3" else "2").toIntOrNull()?.coerceIn(2, 4) ?: 3 }
-            var openPack by remember { mutableStateOf(-1) }
+            var openPack by view::openPack
             if (openPack >= 0 && openPack < packs.size) {
                 Column(Modifier.fillMaxSize()) {
                     KButton("All packs", { openPack = -1 }, compact = true)
                     Spacer(Modifier.height(6.dp))
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = view.packState) {
                         packRows(packs[openPack], expanded, contents, packs, forceOpen = true) { favVersion++ }
                     }
                 }
             } else {
-                LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(),
+                LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(), state = view.tileState,
                                  horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(packs, key = { it.file }) { p -> PackTile(p) { openPack = p.index } }
+                    items(packs, key = { it.file }) { p ->
+                        PackTile(p) { openPack = p.index; view.packState.requestScrollToItem(0) }
+                    }
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = view.listState) {
                 if (presets.isNotEmpty()) {
                     val open = expanded["presets"] == true
                     item(key = "presets") { Heading("My presets (${presets.size})", open) { expanded["presets"] = !open } }

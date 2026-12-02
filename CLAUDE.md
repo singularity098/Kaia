@@ -397,6 +397,8 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   from the touch's height; a finger sliding onto another pad releases the old one and plays the new
   one at its landing velocity (`TouchTracker.slide` walks the path, history included, so fast swipes
   don't skip pads; the selection stays on the landing pad). Layout: wide (>= 600dp and landscape) = desktop layout; else bottom nav.
+  The Library tab keeps its view (search, open packs, tile pack, scroll positions) in `LibraryView`, a
+  process-wide object, so switching tabs or layouts returns to it.
   Themes: `ui/theme/KaiaTheme.kt` copies `themes()` (same names, same token formulas); add a theme
   to both.
 * The session (`getStateInformation`) is saved to `files/kaia/session.kaiastate` on pause and
