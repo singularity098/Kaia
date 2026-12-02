@@ -385,7 +385,16 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   (timers, `callAsync`, change messages run on the main looper). All `Native` calls are main-thread
   unless documented otherwise. `KAIA_CONFIG_DIR` = the app's `files/kaia`.
 * Audio: `AudioHost` (Oboe, LowLatency + Exclusive, float stereo, `Usage::Game`) calls
-  `processBlock` in blocks of at most 1024 with a preallocated buffer. MIDI from Kotlin's
+  `processBlock` in blocks of at most 1024 with a preallocated buffer. Settings' audio line shows the
+  sharing mode granted and MMAP (`AAudioStream_isMMapUsed`, looked up with dlsym like OboeTester).
+  Latency test (Settings, `LatencyTest.kt`): `latencyTap` asks `AudioHost` for a 30 ms 2 kHz beep that
+  starts with the next callback (where a pad hit would); `testToneTime` turns its frame into speaker
+  time with Oboe's timestamp (own frame counter `renderedFrames` mapped to `getFramesWritten()`, which
+  takes a lock, so never in the callback), minus the MotionEvent's time = the part after the touchscreen.
+  `MicRecorder` (only while the dialog is open, RECORD_AUDIO asked there) keeps the last 3 s of the mic;
+  700 ms after a tap `analyseTap` (`TapAnalysis.cpp`, plain C++) finds the beep (demodulated at 2 kHz,
+  located by its length) and the tap's click before it: the whole chain, like OboeTester. Taps at least
+  1.2 s apart. MIDI from Kotlin's
   `MidiReceiver` goes through `pushMidi` (a mutex among producers only) into an `AbstractFifo` that
   the callback drains: nothing on the audio path allocates or locks. Loop MIDI out: the callback
   pushes into `MidiOut`'s FIFO, a thread sends through AMidi. Disconnects reopen the stream.

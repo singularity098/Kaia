@@ -90,7 +90,8 @@ set_source_files_properties(${KAIA_ROOT}/Source/Engine/SamplerEngine.cpp PROPERT
 
 find_package(oboe REQUIRED CONFIG)
 
-add_library(kaia SHARED ${KAIA_CORE_SOURCES} AudioHost.cpp KaiaJni.cpp JsonBridge.cpp MidiOut.cpp)
+add_library(kaia SHARED ${KAIA_CORE_SOURCES} AudioHost.cpp KaiaJni.cpp JsonBridge.cpp MidiOut.cpp
+    MicRecorder.cpp TapAnalysis.cpp)
 target_include_directories(kaia PRIVATE ${KAIA_ROOT}/Source)
 target_compile_options(kaia PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O2> -ffunction-sections -fdata-sections)
 target_link_options(kaia PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384

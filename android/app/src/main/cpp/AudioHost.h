@@ -30,6 +30,9 @@ public:
     void setBufferBursts (int) noexcept         {}
     struct Info { int sampleRate = 0, framesPerBurst = 0, bufferFrames = 0, xruns = 0; double latencyMs = 0.0; bool lowLatency = false, aaudio = false, exclusive = false; int mmap = -1; };
     Info getInfo()                              { Info i; i.sampleRate = 48000; i.framesPerBurst = 192; i.bufferFrames = 384; return i; }
+    static constexpr double kTestToneHz = 2000.0;
+    uint32_t requestTestTone() noexcept         { return 0; }
+    bool testToneTime (uint32_t, int64_t&)      { return false; }
 
     // Renders `frames` stereo frames (interleaved) through the processor
     void renderForTest (float* out, int frames)
@@ -85,6 +88,14 @@ public:
     };
     Info getInfo();
 
+    // Latency test (Settings): a 30 ms beep that starts with the next callback, where a pad hit
+    // started now would start too. Returns its number for testToneTime().
+    static constexpr double kTestToneHz = 2000.0;
+    uint32_t requestTestTone() noexcept         { return toneRequests.fetch_add (1) + 1; }
+    // When that beep's first frame reaches the speaker, CLOCK_MONOTONIC ns (Oboe's timestamp); false
+    // while it hasn't started, after a newer one replaced it, or without timestamps (OpenSL ES)
+    bool testToneTime (uint32_t seq, int64_t& presentNs);
+
     oboe::DataCallbackResult onAudioReady (oboe::AudioStream*, void* audioData, int32_t numFrames) override;
     void onErrorAfterClose (oboe::AudioStream*, oboe::Result) override;
 
@@ -104,6 +115,13 @@ private:
     juce::MidiBuffer midi;
     int numChannels = 2;
     int bufferBursts = 2;
+
+    std::atomic<int64_t> renderedFrames { 0 };        // frames this stream's callbacks produced
+    std::atomic<uint32_t> toneRequests { 0 }, toneStartedSeq { 0 };
+    std::atomic<int64_t> toneStartFrame { 0 };
+    uint32_t toneServed = 0;                           // audio thread from here
+    int toneLeft = 0, toneLength = 0;
+    double tonePhase = 0.0, toneStep = 0.0;
 
     juce::AbstractFifo midiFifo { kMidiFifoSize };
     std::array<MidiEvent, kMidiFifoSize> midiEvents {};

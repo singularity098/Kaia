@@ -143,6 +143,10 @@ private fun AudioSettings() {
         }, Modifier.width(240.dp))
     }
     Spacer(Modifier.height(8.dp))
+    var latencyTest by remember { mutableStateOf(false) }
+    KButton("Measure tap-to-sound latency…", { latencyTest = true }, compact = true)
+    if (latencyTest) LatencyTestDialog { latencyTest = false }
+    Spacer(Modifier.height(8.dp))
     var master by remember { mutableFloatStateOf(KaiaStore.state.masterDb) }
     Knob("Master", master, SkewRange(-60f, 6f, -12f, 0.1f), ::fmtDb, { master = it; KaiaStore.setMasterDb(it) }, default = 0f)
     KToggle("Keep playing in the background (for MIDI from a drum module while another app is open)", background, {

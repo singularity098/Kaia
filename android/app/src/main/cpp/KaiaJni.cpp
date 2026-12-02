@@ -8,6 +8,10 @@
 #include "Formats/Library.h"
 #include "Formats/SampleSource.h"
 #include <jni.h>
+#if ! KAIA_HOST_TEST
+ #include "MicRecorder.h"
+ #include "TapAnalysis.h"
+#endif
 
 using namespace kaia;
 
@@ -62,6 +66,9 @@ namespace
         juce::SharedResourcePointer<SharedSettings> settings;
         std::map<juce::String, std::shared_ptr<const Kit>> parsedPrograms;   // library program pads
         juce::CriticalSection parsedLock;
+       #if ! KAIA_HOST_TEST
+        std::unique_ptr<MicRecorder> mic;                                     // latency test only
+       #endif
     };
 
     std::unique_ptr<Session> session;
@@ -166,6 +173,63 @@ KAIA_JNI (jstring, audioInfo) (JNIEnv* env, jclass)
     o->setProperty ("aaudio", i.aaudio);
     o->setProperty ("exclusive", i.exclusive);
     o->setProperty ("mmap", i.mmap);
+    return jjson (env, juce::var (o));
+}
+
+// Latency test (Settings): each tap asks for a beep. latencyResult then gives the time from the touch
+// event to the beep at the speaker (Oboe timestamps) and, with the microphone on, the time from the
+// sound of the tap to the beep (the whole chain, touchscreen included).
+KAIA_JNI (jboolean, latencyStartMic) (JNIEnv*, jclass)
+{
+   #if KAIA_HOST_TEST
+    return false;
+   #else
+    if (session->mic == nullptr)
+        session->mic = std::make_unique<MicRecorder>();
+    return session->mic->isRunning() || session->mic->start (session->audio->getInfo().sampleRate);
+   #endif
+}
+
+KAIA_JNI (void, latencyStopMic) (JNIEnv*, jclass)
+{
+   #if ! KAIA_HOST_TEST
+    session->mic.reset();
+   #endif
+}
+
+KAIA_JNI (jfloat, latencyMicLevel) (JNIEnv*, jclass)
+{
+   #if ! KAIA_HOST_TEST
+    if (session->mic != nullptr)
+        return session->mic->takePeak();
+   #endif
+    return 0.0f;
+}
+
+KAIA_JNI (jint, latencyTap) (JNIEnv*, jclass)
+{
+    return (jint) session->audio->requestTestTone();
+}
+
+KAIA_JNI (jstring, latencyResult) (JNIEnv* env, jclass, jint seq, jlong eventNanos)
+{
+    auto o = new juce::DynamicObject();
+    int64_t presentNs = 0;
+    if (session->audio->testToneTime ((uint32_t) seq, presentNs))
+        o->setProperty ("softwareMs", (double) (presentNs - (int64_t) eventNanos) / 1.0e6);
+   #if ! KAIA_HOST_TEST
+    if (session->mic != nullptr && session->mic->isRunning())
+    {
+        const int rate = session->mic->getSampleRate();
+        std::vector<float> recording ((size_t) (rate * 1.4));
+        const int n = session->mic->copyLast (recording.data(), (int) recording.size());
+        auto r = analyseTap (recording.data(), n, rate, AudioHost::kTestToneHz);
+        if (r.latencyMs > 0.0)
+            o->setProperty ("totalMs", r.latencyMs);
+        else
+            o->setProperty ("error", juce::String (r.error));
+    }
+   #endif
     return jjson (env, juce::var (o));
 }
 

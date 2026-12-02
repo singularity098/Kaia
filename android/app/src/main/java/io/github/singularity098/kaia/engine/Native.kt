@@ -27,6 +27,14 @@ object Native {
     @JvmStatic external fun isAudioRunning(): Boolean
     @JvmStatic external fun setBufferBursts(bursts: Int)
     @JvmStatic external fun audioInfo(): String
+    /** Latency test: microphone on/off (needs RECORD_AUDIO), its peak level since the last call */
+    @JvmStatic external fun latencyStartMic(): Boolean
+    @JvmStatic external fun latencyStopMic()
+    @JvmStatic external fun latencyMicLevel(): Float
+    /** A test beep with the next audio callback (like a pad hit); returns its number for latencyResult */
+    @JvmStatic external fun latencyTap(): Int
+    /** JSON: softwareMs (touch event -> speaker), totalMs (tap sound -> beep, microphone), error */
+    @JvmStatic external fun latencyResult(seq: Int, eventNanos: Long): String
     @JvmStatic external fun panic()
     @JvmStatic external fun saveState(): ByteArray
     @JvmStatic external fun restoreState(data: ByteArray)
