@@ -28,7 +28,7 @@ public:
             midi.addEvent (data + i, 3, 0);
     }
     void setBufferBursts (int) noexcept         {}
-    struct Info { int sampleRate = 0, framesPerBurst = 0, bufferFrames = 0, xruns = 0; double latencyMs = 0.0; bool lowLatency = false, aaudio = false; };
+    struct Info { int sampleRate = 0, framesPerBurst = 0, bufferFrames = 0, xruns = 0; double latencyMs = 0.0; bool lowLatency = false, aaudio = false, exclusive = false; int mmap = -1; };
     Info getInfo()                              { Info i; i.sampleRate = 48000; i.framesPerBurst = 192; i.bufferFrames = 384; return i; }
 
     // Renders `frames` stereo frames (interleaved) through the processor
@@ -80,6 +80,8 @@ public:
         int sampleRate = 0, framesPerBurst = 0, bufferFrames = 0, xruns = 0;
         double latencyMs = 0.0;
         bool lowLatency = false, aaudio = false;
+        bool exclusive = false;    // Android granted the output exclusively (no system mixer)
+        int mmap = -1;             // 1 = MMAP path (the app writes straight into the device's buffer), 0 = no, -1 = unknown
     };
     Info getInfo();
 

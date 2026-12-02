@@ -2,6 +2,7 @@
 #include "AudioHost.h"
 #include "MidiOut.h"
 #include <android/log.h>
+#include <dlfcn.h>
 #include <thread>
 
 namespace kaia
@@ -111,7 +112,26 @@ AudioHost::Info AudioHost::getInfo()
         info.latencyMs = l.value();
     info.lowLatency = stream->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
     info.aaudio = stream->getAudioApi() == oboe::AudioApi::AAudio;
+    info.exclusive = stream->getSharingMode() == oboe::SharingMode::Exclusive;
+    info.mmap = isMMapUsed (*stream);
     return info;
+}
+
+// AAudioStream_isMMapUsed() is exported by libaaudio but not declared in the NDK (OboeTester looks it up
+// the same way). Returns -1 when it isn't there (OpenSL ES, or a device without it).
+static int isMMapUsed (oboe::AudioStream& s)
+{
+    using Fn = bool (*) (void*);
+    static Fn fn = []() -> Fn
+    {
+        if (auto* lib = dlopen ("libaaudio.so", RTLD_NOW))
+            return reinterpret_cast<Fn> (dlsym (lib, "AAudioStream_isMMapUsed"));
+        return nullptr;
+    }();
+    if (fn == nullptr || s.getAudioApi() != oboe::AudioApi::AAudio)
+        return -1;
+    auto* aaudio = s.getUnderlyingStream();
+    return aaudio == nullptr ? -1 : (fn (aaudio) ? 1 : 0);
 }
 
 //==============================================================================

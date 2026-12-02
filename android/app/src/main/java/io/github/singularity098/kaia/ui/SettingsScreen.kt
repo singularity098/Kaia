@@ -107,6 +107,16 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** How the output reaches the device: exclusive MMAP is the shortest path, the shared mixer the longest */
+private fun outputPath(info: JSONObject): String {
+    val exclusive = info.optBoolean("exclusive")
+    return when (info.optInt("mmap", -1)) {
+        1 -> if (exclusive) "exclusive (MMAP)" else "shared MMAP"
+        0 -> if (exclusive) "exclusive, no MMAP" else "shared (system mixer)"
+        else -> if (exclusive) "exclusive" else "shared"
+    }
+}
+
 @Composable
 private fun AudioSettings() {
     val c = Kaia.colors
@@ -116,10 +126,11 @@ private fun AudioSettings() {
     LaunchedEffect(Unit) { while (true) { info = JSONObject(Native.audioInfo()); delay(1000) } }
     val running = info.optBoolean("running")
     KText(if (!running) "Audio is stopped" else
-          "%d Hz · buffer %d frames (%d per burst) · %.1f ms output latency · %s%s".format(
+          "%d Hz · buffer %d frames (%d per burst) · %.1f ms output latency · %s%s · %s".format(
               info.optInt("sampleRate"), info.optInt("buffer"), info.optInt("burst"), info.optDouble("latencyMs"),
-              if (info.optBoolean("aaudio")) "AAudio" else "OpenSL ES", if (info.optBoolean("lowLatency")) ", low latency" else ""),
-          style = Kaia.type.small, color = c.textDim, maxLines = 2)
+              if (info.optBoolean("aaudio")) "AAudio" else "OpenSL ES", if (info.optBoolean("lowLatency")) ", low latency" else "",
+              outputPath(info)),
+          style = Kaia.type.small, color = c.textDim, maxLines = 3)
     val xruns = info.optInt("xruns")
     if (xruns > 0) KText("$xruns dropouts since the stream started: try a larger buffer.", style = Kaia.type.small, color = c.warning)
     Spacer(Modifier.height(8.dp))

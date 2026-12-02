@@ -164,6 +164,8 @@ KAIA_JNI (jstring, audioInfo) (JNIEnv* env, jclass)
     o->setProperty ("latencyMs", i.latencyMs);
     o->setProperty ("lowLatency", i.lowLatency);
     o->setProperty ("aaudio", i.aaudio);
+    o->setProperty ("exclusive", i.exclusive);
+    o->setProperty ("mmap", i.mmap);
     return jjson (env, juce::var (o));
 }
 
