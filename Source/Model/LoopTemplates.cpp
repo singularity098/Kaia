@@ -1,6 +1,10 @@
 #include "LoopTemplates.h"
 #include "UserFiles.h"
 #include "../Formats/SampleSource.h"
+#include "../Engine/KitRuntime.h"
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <cstring>
+#include <tuple>
 
 namespace kaia
 {
@@ -251,6 +255,11 @@ juce::File LoopBeats::directoryFor (const juce::String& setting)
     return path.isNotEmpty() && juce::File::isAbsolutePath (path) ? juce::File (path) : defaultDirectory();
 }
 
+bool LoopBeats::isBeatFile (const juce::File& file)
+{
+    return file.hasFileExtension (kExtension) || file.hasFileExtension (".midi") || file.hasFileExtension (kLegacyExtension);
+}
+
 std::vector<LoopBeats::Info> LoopBeats::list (const juce::File& dir)
 {
     constexpr int maxBeats = 2000;
@@ -258,11 +267,10 @@ std::vector<LoopBeats::Info> LoopBeats::list (const juce::File& dir)
     if (! dir.isDirectory())
         return result;
 
-    for (const auto& e : juce::RangedDirectoryIterator (dir, true, juce::String ("*") + kExtension,
-                                                        juce::File::findFiles | juce::File::ignoreHiddenFiles))
+    for (const auto& e : juce::RangedDirectoryIterator (dir, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
     {
         auto f = e.getFile();
-        if (f.getFileName().startsWithChar ('.'))
+        if (f.getFileName().startsWithChar ('.') || ! isBeatFile (f))
             continue;
         Info info;
         info.file = f;
@@ -288,7 +296,143 @@ juce::File LoopBeats::fileFor (const juce::File& dir, const juce::String& name)
     return dir.getChildFile (UserFiles::safeFileName (name) + kExtension);
 }
 
-bool LoopBeats::save (const Loop& loop, const juce::String& name, const juce::File& dir, juce::String& error, juce::File* savedAs)
+namespace
+{
+    // Sequencer-specific meta event: FF 7F <length> 7D (the "non-commercial" manufacturer id) "Kaia" <XML>
+    const juce::uint8 kBeatTag[] = { 0x7d, 'K', 'a', 'i', 'a' };
+
+    // A hash of the file's notes (time in file ticks, note, velocity of every note-on), to tell
+    // whether the notes were edited elsewhere since Kaia wrote them
+    juce::String notesHash (const juce::MidiFile& file)
+    {
+        std::vector<std::tuple<juce::int64, int, int>> notes;
+        for (int t = 0; t < file.getNumTracks(); ++t)
+            for (auto* e : *file.getTrack (t))
+                if (e->message.isNoteOn())
+                    notes.emplace_back ((juce::int64) std::llround (e->message.getTimeStamp()), e->message.getNoteNumber(), e->message.getVelocity());
+        std::sort (notes.begin(), notes.end());
+        juce::uint64 h = 14695981039346656037ull;      // FNV-1a
+        auto add = [&h] (juce::int64 v) { for (int i = 0; i < 8; ++i) { h ^= (juce::uint64) ((v >> (i * 8)) & 0xff); h *= 1099511628211ull; } };
+        add ((juce::int64) notes.size());
+        for (auto& [time, note, velocity] : notes)
+        {
+            add (time);
+            add (note);
+            add (velocity);
+        }
+        return juce::String::toHexString ((juce::int64) h);
+    }
+
+    // The <KaiaBeat> XML of the file's meta event, if it has one
+    std::unique_ptr<juce::XmlElement> beatXml (const juce::MidiFile& file)
+    {
+        for (int t = 0; t < file.getNumTracks(); ++t)
+            for (auto* e : *file.getTrack (t))
+            {
+                auto& m = e->message;
+                if (! m.isMetaEvent() || m.getMetaEventType() != 0x7f)
+                    continue;
+                auto size = (size_t) m.getMetaEventLength();
+                auto* data = m.getMetaEventData();
+                if (size <= sizeof (kBeatTag) || std::memcmp (data, kBeatTag, sizeof (kBeatTag)) != 0)
+                    continue;
+                auto text = bytesToText (juce::MemoryBlock (data + sizeof (kBeatTag), size - sizeof (kBeatTag)));
+                auto xml = juce::parseXML (text);
+                if (xml != nullptr && xml->hasTagName ("KaiaBeat"))
+                    return xml;
+            }
+        return {};
+    }
+
+    // A beat from the file's notes (a .mid made elsewhere, or edited since Kaia saved it)
+    bool importNotes (const juce::MidiFile& file, Loop& beat, const std::array<int, 128>& notePads, juce::String& error,
+                      const juce::String& fileName)
+    {
+        auto ppq = (int) file.getTimeFormat();
+        if (ppq <= 0)
+        {
+            error = fileName + " uses SMPTE time, not beats.";
+            return false;
+        }
+        auto toTicks = [ppq] (double t) { return (int) std::llround (t * kLoopPpq / ppq); };
+
+        beat = Loop();
+        bool haveTimeSig = false, haveTempo = false;
+        double end = 0.0;
+        bool anyNote = false;
+        std::vector<LoopHit> hits;
+        for (int t = 0; t < file.getNumTracks(); ++t)
+        {
+            auto* track = file.getTrack (t);
+            end = juce::jmax (end, track->getEndTime());
+            for (auto* e : *track)
+            {
+                auto& m = e->message;
+                if (m.isTimeSignatureMetaEvent() && ! haveTimeSig)
+                {
+                    int num = 4, den = 4;
+                    m.getTimeSignatureInfo (num, den);
+                    beat.numerator = num;
+                    beat.denominator = den;
+                    haveTimeSig = true;
+                }
+                else if (m.isTempoMetaEvent() && ! haveTempo && m.getTempoSecondsPerQuarterNote() > 0.0)
+                {
+                    beat.bpm = 60.0 / m.getTempoSecondsPerQuarterNote();
+                    haveTempo = true;
+                }
+                else if (m.isNoteOn())
+                {
+                    anyNote = true;
+                    auto pad = notePads[(size_t) m.getNoteNumber()];
+                    if (pad >= 0 && pad < kMaxPads)
+                        hits.push_back ({ juce::jmax (0, toTicks (m.getTimeStamp())), pad, juce::jlimit (1, 127, (int) m.getVelocity()) });
+                }
+            }
+        }
+        beat.clampSettings();       // time signature and tempo in range (bars still 1)
+        if (! anyNote)
+        {
+            error = fileName + " has no notes.";
+            return false;
+        }
+        if (hits.empty())
+        {
+            error = "None of the notes in " + fileName + " plays a pad of this kit.";
+            return false;
+        }
+
+        // As many whole bars as the file is long (DAWs end the track at the clip's end)
+        auto bar = beat.ticksPerBar();
+        auto last = 0;
+        for (auto& h : hits)
+            last = juce::jmax (last, h.tick + 1);
+        auto length = juce::jmax (last, toTicks (end));
+        auto& pattern = beat.patterns[0];
+        pattern.bars = juce::jlimit (1, kLoopMaxBars, (length + bar - 1) / bar);
+        auto patternLength = bar * pattern.bars;
+        hits.erase (std::remove_if (hits.begin(), hits.end(), [patternLength] (const LoopHit& h) { return h.tick >= patternLength; }), hits.end());
+        sortHits (hits);
+        pattern.hits = std::move (hits);
+
+        // The coarsest usual grid every hit lies on (1/16 when none)
+        beat.grid = LoopGrid::Sixteenth;
+        for (auto g : { LoopGrid::Sixteenth, LoopGrid::SixteenthTriplet, LoopGrid::ThirtySecond, LoopGrid::ThirtySecondTriplet })
+        {
+            auto step = gridTicks (g);
+            if (std::all_of (pattern.hits.begin(), pattern.hits.end(), [step] (const LoopHit& h) { return h.tick % step == 0; }))
+            {
+                beat.grid = g;
+                break;
+            }
+        }
+        beat.clampSettings();
+        return true;
+    }
+}
+
+bool LoopBeats::save (const Loop& loop, const juce::String& name, const juce::File& dir, const std::vector<int>& padNotes,
+                      double bpm, juce::String& error, juce::File* savedAs)
 {
     if (dir == juce::File() || ! dir.createDirectory())
     {
@@ -303,19 +447,56 @@ bool LoopBeats::save (const Loop& loop, const juce::String& name, const juce::Fi
     beat.grid = loop.grid;
     beat.swing = loop.swing;
     beat.swingUnit = loop.swingUnit;
-    beat.bpm = loop.bpm;
+    beat.bpm = bpm;
     beat.patterns[0] = loop.pattern();
     auto length = beat.lengthTicks (0);
     auto& hits = beat.patterns[0].hits;     // hits past the end (a pattern made shorter) aren't part of the beat
     hits.erase (std::remove_if (hits.begin(), hits.end(), [length] (const LoopHit& h) { return h.tick >= length; }), hits.end());
 
+    auto midi = makeLoopMidiFile (beat, 0, padNotes, bpm);
+
     juce::XmlElement root ("KaiaBeat");
-    root.setAttribute ("version", 1);
+    root.setAttribute ("version", 2);
     root.setAttribute ("name", name.trim().isNotEmpty() ? name.trim() : file.getFileNameWithoutExtension());
+    root.setAttribute ("notes", notesHash (midi));
     root.addChildElement (beat.toXml().release());
+    auto text = root.toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());
+
+    juce::MemoryBlock data (kBeatTag, sizeof (kBeatTag));
+    data.append (text.toRawUTF8(), text.getNumBytesAsUTF8());
+    juce::MemoryOutputStream meta;
+    meta.writeByte ((char) 0xff);
+    meta.writeByte (0x7f);
+    {
+        auto n = (juce::uint32) data.getSize();     // variable-length quantity, 7 bits per byte, high bits first
+        juce::uint8 bytes[5];
+        int count = 0;
+        bytes[count++] = (juce::uint8) (n & 0x7f);
+        while ((n >>= 7) != 0)
+            bytes[count++] = (juce::uint8) ((n & 0x7f) | 0x80);
+        while (count > 0)
+            meta.writeByte ((char) bytes[--count]);
+    }
+    meta.write (data.getData(), data.getSize());
+
+    // The meta event goes into the track at time 0, before the notes
+    juce::MidiMessageSequence track (*midi.getTrack (0));
+    track.addEvent (juce::MidiMessage (meta.getData(), (int) meta.getDataSize(), 0.0), 0.0);
+    track.sort();
+    juce::MidiFile out;
+    out.setTicksPerQuarterNote (midi.getTimeFormat());
+    out.addTrack (track);
 
     juce::TemporaryFile temp (file);
-    if (! root.writeTo (temp.getFile()) || ! temp.overwriteTargetFileWithTemporary())
+    {
+        juce::FileOutputStream stream (temp.getFile());
+        if (! stream.openedOk() || ! out.writeTo (stream, 0))
+        {
+            error = "Could not write " + file.getFullPathName();
+            return false;
+        }
+    }
+    if (! temp.overwriteTargetFileWithTemporary())
     {
         error = "Could not write " + file.getFullPathName();
         return false;
@@ -325,24 +506,71 @@ bool LoopBeats::save (const Loop& loop, const juce::String& name, const juce::Fi
     return true;
 }
 
-bool LoopBeats::read (const juce::File& file, Loop& beat, juce::String& error)
+std::array<int, 128> LoopBeats::notePads (const std::vector<int>& padNotes, const std::array<std::vector<int>, 128>& inputTable)
+{
+    std::array<int, 128> pads;
+    pads.fill (-1);
+    for (int pad = 0; pad < (int) padNotes.size() && pad < kMaxPads; ++pad)
+    {
+        auto note = padNotes[(size_t) pad];
+        if (note >= 0 && note < 128 && pads[(size_t) note] < 0)
+            pads[(size_t) note] = pad;
+    }
+    for (size_t note = 0; note < 128; ++note)
+        if (pads[note] < 0 && ! inputTable[note].empty())
+            pads[note] = inputTable[note].front();
+    return pads;
+}
+
+std::array<int, 128> LoopBeats::notePads (const Kit& kit, const TriggerMap& triggers)
+{
+    return notePads (padOutputNotes (kit, &triggers), triggers.resolve (kit));
+}
+
+bool LoopBeats::read (const juce::File& file, Loop& beat, juce::String& error, const std::array<int, 128>& notePads)
 {
     if (! file.existsAsFile() || file.getSize() > 4 * 1024 * 1024)
     {
         error = file.getFileName() + " is missing or too large.";
         return false;
     }
-    auto xml = parseXmlFile (file);
-    auto* loopXml = xml != nullptr && xml->hasTagName ("KaiaBeat") ? xml->getChildByName ("Loop") : nullptr;
-    if (loopXml == nullptr)
+
+    if (file.hasFileExtension (kLegacyExtension))
     {
-        error = file.getFileName() + " is not a Kaia beat.";
-        return false;
+        auto xml = parseXmlFile (file);
+        auto* loopXml = xml != nullptr && xml->hasTagName ("KaiaBeat") ? xml->getChildByName ("Loop") : nullptr;
+        if (loopXml == nullptr)
+        {
+            error = file.getFileName() + " is not a Kaia beat.";
+            return false;
+        }
+        beat = Loop::fromXml (*loopXml);
+        beat.patterns[0] = beat.patterns[(size_t) beat.current];
+        beat.current = 0;
+        return true;
     }
-    beat = Loop::fromXml (*loopXml);
-    beat.patterns[0] = beat.patterns[(size_t) beat.current];
-    beat.current = 0;
-    return true;
+
+    juce::MidiFile midi;
+    {
+        juce::FileInputStream in (file);
+        if (! in.openedOk() || ! midi.readFrom (in, false))
+        {
+            error = file.getFileName() + " is not a MIDI file.";
+            return false;
+        }
+    }
+
+    // Kaia's own beat, notes unchanged: exactly as saved
+    if (auto xml = beatXml (midi))
+        if (auto* loopXml = xml->getChildByName ("Loop"); loopXml != nullptr && xml->getStringAttribute ("notes") == notesHash (midi))
+        {
+            beat = Loop::fromXml (*loopXml);
+            beat.patterns[0] = beat.patterns[(size_t) beat.current];
+            beat.current = 0;
+            return true;
+        }
+
+    return importNotes (midi, beat, notePads, error, file.getFileName());
 }
 
 void LoopBeats::apply (Loop& loop, const Loop& beat)
@@ -358,7 +586,7 @@ void LoopBeats::apply (Loop& loop, const Loop& beat)
 
 bool LoopBeats::remove (const juce::File& file, const juce::File& dir)
 {
-    if (! file.hasFileExtension (kExtension) || ! file.isAChildOf (dir))
+    if (! isBeatFile (file) || ! file.isAChildOf (dir))
         return false;
     return file.deleteFile();
 }

@@ -44,7 +44,7 @@ Source/
                             output (pads / MIDI); XML for the state; makeLoopMidiFile (SMF for dragging)
   Model/LoopTemplates       template beats (kick/snare/closed hat as step strings), findDrumPads (by name,
                             GM note, then A01-A03), applyLoopTemplate; LoopBeats (the user's saved beats,
-                            "My beats": <name>.kaiabeat files, see "My beats" below)
+                            "My beats": <name>.mid files, see "My beats" below)
   Model/UserFiles           config folder (XDG on Linux, KAIA_CONFIG_DIR override, legacy
                             ~/Kaia migration), SharedSettings (PropertiesFile), Presets, drum-maps/,
                             Favourites (favourites.txt), midi/ (dragged-out Loop patterns, last 16 kept),
@@ -220,17 +220,24 @@ braces on their own line).
   `<Pattern index bars hits>` children and `playing`; only a synced loop resumes playing on restore;
   the first version's `bars`/`hits` attributes on `<Loop>` load into pattern 1), not in presets.
 * My beats (owner's request, 2026-12-02): the Loop tab's *My beats* menu (desktop: button next to
-  Templates; Android: in *Setup*) saves the current pattern as `<name>.kaiabeat` (`LoopBeats::save`:
-  `<KaiaBeat version="1">` holding a `<Loop>` whose pattern 0 is the beat, with numerator,
-  denominator, grid, swing, swing unit; bpm is stored but not applied) and recalls one into the
-  current pattern (`LoopBeats::read` + `apply`, through `editLoop`; asks before replacing hits).
-  Hits keep their pad indices (positions, all banks), unlike templates, which look for drum roles.
+  Templates; Android: in *Setup*) saves the current pattern as a standard MIDI file `<name>.mid`
+  (owner's preference over a Kaia format; `LoopBeats::save`): `makeLoopMidiFile` (as Drag MIDI: swing
+  applied, `padOutputNotes`, channel 10, tempo = `getLoopBpm()`) plus a sequencer-specific meta event
+  (FF 7F, id 7D "Kaia") holding `<KaiaBeat version="2" notes=hash>` with a `<Loop>` whose pattern 0 is
+  the beat (numerator, denominator, grid, swing, swing unit, unswung ticks, pad indices; bpm stored but
+  not applied). `LoopBeats::read` uses that data while the file's notes still match the hash (exact
+  round trip: hits keep their pad indices, positions in all banks, even pads with no note; unlike
+  templates, which look for drum roles); a foreign `.mid`/`.midi` or an edited beat is imported from
+  its notes (`LoopBeats::notePads`: a pad's own output note first, then the trigger map's first pad;
+  ticks rounded to kLoopPpq, swing 50, bars from the track length, grid = coarsest of 1/16, 1/16T,
+  1/32, 1/32T that fits). First-version `<name>.kaiabeat` XML files are still listed and read
+  (`kLegacyExtension`). Recall goes through `apply` + `editLoop` and asks before replacing hits.
   Folder: desktop always `LoopBeats::defaultDirectory()` (`<config>/beats`); Android uses the
   shared setting `beatsFolder` (`LoopBeats::directoryFor`, absolute path or default; Settings →
   Loop beats) so a Syncthing folder can be shared with the desktop's `beats/`. `list()` walks the
   folder (subfolders = groups, hidden files skipped, at most 2000) every time a menu opens: no
-  cache, so synced files appear at once. Files are read with `parseXmlFile` (size-capped); delete
-  only removes `.kaiabeat` files inside the folder. In narrow layouts the Time/Grid captions are
+  cache, so synced files appear at once. Files are size-capped (4 MB), the meta event's text goes
+  through `bytesToText`; delete only removes beat files (`isBeatFile`) inside the folder. In narrow layouts the Time/Grid captions are
   hidden to leave room for both buttons.
 * Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: long press > *Clone another
   pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
@@ -464,7 +471,7 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
 * XPM drum programs saved by real MPC 2.x/3.x software haven't been tested yet (only synthetic
   files and an MPC 2.1 keygroup template). Envelope time curves and mute/simult targets are the
   least certain mappings.
-* Loop tab: My beats are Kaia files (`.kaiabeat`), no import of `.mid` grooves yet; no pattern chaining/song mode, no MIDI-triggered pattern switches, time signature and
+* Loop tab: `.mid` grooves import only through My beats (the beats folder), one pattern each; no pattern chaining/song mode, no MIDI-triggered pattern switches, time signature and
   swing shared by all patterns, MIDI out channel fixed at 10. Synced playback was checked with
   synthetic host positions only; dragging MIDI into DAWs (X11 file drag) not yet tried in a host.
 * Not implemented: MPC insert effects, LFOs, pitch/filter envelopes, Q-links, warp,

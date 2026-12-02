@@ -750,7 +750,7 @@ LoopEditor::LoopEditor (KaiaProcessor& p) : processor (p)
     templatesButton.onClick = [this] { showTemplateMenu(); };
     addAndMakeVisible (templatesButton);
 
-    beatsButton.setTooltip ("Your own beats: save this pattern, or recall one you saved (kept in "
+    beatsButton.setTooltip ("Your own beats: save this pattern as a MIDI file, or recall one (MIDI files in "
                             + LoopBeats::defaultDirectory().getFullPathName() + ")");
     beatsButton.onClick = [this] { showBeatsMenu(); };
     addAndMakeVisible (beatsButton);
@@ -1091,7 +1091,7 @@ void LoopEditor::loadBeat (const juce::File& file)
 {
     Loop beat;
     juce::String error;
-    if (! LoopBeats::read (file, beat, error))
+    if (! LoopBeats::read (file, beat, error, LoopBeats::notePads (processor.getKit(), processor.getTriggerMap())))
     {
         showMessage (error);
         return;
@@ -1112,8 +1112,9 @@ void LoopEditor::saveBeatDialog()
     auto dir = LoopBeats::defaultDirectory();
     beatDialog = std::make_unique<juce::AlertWindow> ("Save beat",
                                                       "Saves pattern " + juce::String (processor.getLoop().current + 1)
-                                                      + " with its time signature, grid and swing in " + dir.getFullPathName()
-                                                      + ".\nIt plays the same pads in any kit.",
+                                                      + " as a MIDI file with its time signature, grid and swing in "
+                                                      + dir.getFullPathName() + ".\nKaia recalls it on the same pads in any kit;"
+                                                      " other software plays it with this kit's notes.",
                                                       juce::MessageBoxIconType::NoIcon, this);
     beatDialog->addTextEditor ("name", {}, "Name");
     beatDialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
@@ -1131,7 +1132,8 @@ void LoopEditor::saveBeatDialog()
                 return;
             juce::String error;
             juce::File saved;
-            if (LoopBeats::save (safe->processor.getLoop(), name, dir, error, &saved))
+            if (LoopBeats::save (safe->processor.getLoop(), name, dir, safe->processor.getPadOutputNotes(),
+                                 safe->processor.getLoopBpm(), error, &saved))
                 safe->showMessage ("Saved the beat " + saved.getFileNameWithoutExtension());
             else
                 safe->showMessage (error);

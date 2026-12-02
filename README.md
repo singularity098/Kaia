@@ -181,9 +181,14 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   7/8): kick, snare and closed hi-hat, on the pads whose names say so (Kick, BD, Snare, SD, HH,
   Closed Hat...), else the pads that play GM notes 36/38/42, else A01/A02/A03 of the shown bank.
   **My beats** keeps your own beats: *Save pattern as a beat…* stores the current pattern with its
-  time signature, grid, swing and length (not the tempo) as `<name>.kaiabeat` in the config folder's
+  time signature, grid, swing and length as a standard MIDI file, `<name>.mid`, in the config folder's
   `beats/`, and the menu lists them to recall one into the current pattern (it asks before replacing
-  hits). A beat plays the same pad positions in any kit. Subfolders of `beats/` appear as groups;
+  hits; the tempo isn't changed). The file is the same one *Drag MIDI* makes (swing applied, the
+  notes that play the pads, channel 10), so any DAW or MIDI tool can open it; Kaia also stores its own
+  copy of the pattern inside it, so a beat comes back exactly, on the same pad positions in any kit.
+  Other `.mid` files in the folder (or a beat whose notes you edited elsewhere) are imported from
+  their notes: each note goes to the pad it plays in the current kit, without swing settings, on the
+  finest grid the notes need. Beats saved as `.kaiabeat` by the first version still load. Subfolders of `beats/` appear as groups;
   the menu also deletes beats and opens the folder. The folder is read every time the menu opens,
   so beats that arrive by file sync show up at once. On Android, *Settings → Loop beats* picks the
   folder: point it at a folder you sync with the desktop's `beats/` (e.g. with Syncthing) to share them.
@@ -311,7 +316,7 @@ Settings, presets and the library index live in one folder:
 `settings.xml` (recent files, library and Files tab folders, drum module and edited notes, learned
 notes, hi-hat choke, theme and pad tint, window zoom, sample loops, library view and fling),
 `presets/*.kaiapreset`, `drum-maps/*.kaiamap` (your own drum maps), `favourites.txt` (starred
-library programs and samples), `midi/` (Loop patterns dragged out as MIDI files), `beats/*.kaiabeat`
+library programs and samples), `midi/` (Loop patterns dragged out as MIDI files), `beats/*.mid`
 (the Loop tab's *My beats*) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
 they are moved automatically. Kaia never writes anywhere else, and in particular never into your
 sample library or expansion files. The one exception is a beats folder you choose yourself on

@@ -1811,28 +1811,73 @@ static void testLoopFeatures()
         src.pattern().hits = { { 0, 0, 127 }, { 16, 21, 50 }, { 40, 100, 90 } };
         src.pattern().hits.push_back ({ src.lengthTicks() + 4, 2, 100 });     // past the end: not saved
         src.patterns[0].hits = { { 0, 5, 100 } };
+        // Pad i plays note 30 + i (pad 100 has none: it only comes back through Kaia's data)
+        std::vector<int> padNotes ((size_t) kMaxPads, -1);
+        for (int i = 0; i < 64; ++i)
+            padNotes[(size_t) i] = 30 + i;
+        std::array<std::vector<int>, 128> noInput;
+        auto pads = LoopBeats::notePads (padNotes, noInput);
         juce::String error;
         juce::File saved;
-        CHECK (LoopBeats::save (src, "  Odd/Groove: 7  ", dir, error, &saved), "save beat: " << error);
+        CHECK (LoopBeats::save (src, "  Odd/Groove: 7  ", dir, padNotes, 93.0, error, &saved), "save beat: " << error);
         CHECK (saved.isAChildOf (dir) && saved.hasFileExtension (LoopBeats::kExtension) && ! saved.getFileName().contains ("/"),
                "beat file name is safe: " << saved.getFullPathName());
+
+        // It's a standard MIDI file: swung notes on channel 10, tempo and time signature
+        {
+            juce::MidiFile midi;
+            juce::FileInputStream in (saved);
+            CHECK (in.openedOk() && midi.readFrom (in, false) && midi.getNumTracks() == 1, "beat is a MIDI file");
+            std::vector<std::pair<int, int>> notes;     // (time in ticks, note)
+            bool tempo = false, timeSig = false;
+            if (midi.getNumTracks() == 1)
+                for (auto* e : *midi.getTrack (0))
+                {
+                    auto& m = e->message;
+                    if (m.isNoteOn())
+                    {
+                        CHECK (m.getChannel() == kLoopMidiChannel, "beat notes on the drum channel");
+                        notes.emplace_back ((int) m.getTimeStamp(), m.getNoteNumber());
+                    }
+                    if (m.isTempoMetaEvent())
+                        tempo = std::abs (60.0 / m.getTempoSecondsPerQuarterNote() - 93.0) < 0.01;
+                    if (m.isTimeSignatureMetaEvent())
+                    {
+                        int n = 0, d = 0;
+                        m.getTimeSignatureInfo (n, d);
+                        timeSig = n == 7 && d == 8;
+                    }
+                }
+            auto scale = (int) midi.getTimeFormat() / kLoopPpq;
+            CHECK (tempo && timeSig, "beat file has tempo and time signature");
+            CHECK (notes.size() == 2 && notes[0] == std::make_pair (0, 30)
+                   && notes[1] == std::make_pair ((int) std::lround (src.swungTick (16) * scale), 51),
+                   "beat file has the swung notes of the pads that have notes");
+        }
 
         auto sub = dir.getChildFile ("Funk");
         sub.createDirectory();
         Loop other;
         other.pattern().hits = { { 12, 1, 100 } };
-        CHECK (LoopBeats::save (other, "Alpha", sub, error), "save beat in a subfolder");
-        dir.getChildFile (".hidden.kaiabeat").replaceWithText ("x");
+        CHECK (LoopBeats::save (other, "Alpha", sub, padNotes, 120.0, error), "save beat in a subfolder");
+        dir.getChildFile (".hidden.mid").replaceWithText ("x");
         dir.getChildFile ("notes.txt").replaceWithText ("x");
-        dir.getChildFile ("Broken.kaiabeat").replaceWithText ("<KaiaBeat><nope/></KaiaBeat>");
+        dir.getChildFile ("Broken.mid").replaceWithText ("not MIDI");
+
+        // A beat saved by the first version (XML)
+        auto legacy = dir.getChildFile ("Old.kaiabeat");
+        legacy.replaceWithText ("<KaiaBeat version=\"1\"><Loop numerator=\"3\" denominator=\"4\" grid=\"1\" swing=\"55\" swingUnit=\"1\">"
+                                "<Pattern index=\"0\" bars=\"1\" hits=\"0:4:100 24:7:80\"/></Loop></KaiaBeat>");
 
         auto beats = LoopBeats::list (dir);
-        CHECK (beats.size() == 3 && beats[0].group.isEmpty() && beats[2].group == "Funk" && beats[2].name == "Alpha",
+        CHECK (beats.size() == 4 && beats[0].group.isEmpty() && beats[3].group == "Funk" && beats[3].name == "Alpha",
                "beats listed, subfolders as groups last (" << (int) beats.size() << ")");
 
         Loop beat;
-        CHECK (! LoopBeats::read (dir.getChildFile ("Broken.kaiabeat"), beat, error) && error.isNotEmpty(), "broken beat refused");
-        CHECK (LoopBeats::read (saved, beat, error), "read beat: " << error);
+        CHECK (! LoopBeats::read (dir.getChildFile ("Broken.mid"), beat, error, pads) && error.isNotEmpty(), "broken beat refused");
+        CHECK (LoopBeats::read (legacy, beat, error, pads) && beat.numerator == 3 && beat.swing == 55
+               && (beat.patterns[0].hits == std::vector<LoopHit> { { 0, 4, 100 }, { 24, 7, 80 } }), "old .kaiabeat beat read: " << error);
+        CHECK (LoopBeats::read (saved, beat, error, pads), "read beat: " << error);
         Loop target;
         target.current = 5;
         target.syncToHost = false;
@@ -1843,11 +1888,75 @@ static void testLoopFeatures()
                && target.swing == 60 && target.swingUnit == LoopGrid::Eighth && target.pattern().bars == 2,
                "beat brings its time signature, grid, swing and length");
         CHECK (target.pattern().hits.size() == 3 && (target.pattern().hits[2] == LoopHit { 40, 100, 90 }),
-               "beat brings its hits on the same pads");
+               "beat brings its hits on the same pads (Kaia's data, even for pads without a note)");
         CHECK (std::abs (target.bpm - 140.0) < 1e-9 && ! target.syncToHost && target.patterns[1].hits.size() == 1, "tempo, sync and other patterns kept");
+
+        // A MIDI file from elsewhere (or one edited since): imported from its notes
+        {
+            auto writeMidi = [] (const juce::File& f, int ppq, const std::vector<std::tuple<int, int, int>>& notes, int endTick, bool withTimeSig)
+            {
+                juce::MidiMessageSequence seq;
+                if (withTimeSig)
+                    seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (3, 4), 0.0);
+                for (auto& [tick, note, velocity] : notes)
+                {
+                    seq.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity), tick);
+                    seq.addEvent (juce::MidiMessage::noteOff (1, note), tick + 10);
+                }
+                seq.addEvent (juce::MidiMessage::endOfTrack(), endTick);
+                seq.updateMatchedPairs();
+                juce::MidiFile mf;
+                mf.setTicksPerQuarterNote (ppq);
+                mf.addTrack (seq);
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                return out.openedOk() && mf.writeTo (out, 0);
+            };
+            auto groove = dir.getChildFile ("Groove.mid");
+            // 96 ppq: 8th triplets (32 ticks) over 3/4, a track two bars long; note 20 plays no pad, 31 is pad 1
+            CHECK (writeMidi (groove, 96, { { 0, 30, 127 }, { 32, 31, 64 }, { 64, 20, 100 }, { 96, 31, 90 } }, 576, true), "write groove");
+            CHECK (LoopBeats::read (groove, beat, error, pads), "import a MIDI file: " << error);
+            CHECK (beat.numerator == 3 && beat.denominator == 4 && beat.patterns[0].bars == 2 && beat.swing == 50
+                   && beat.grid == LoopGrid::SixteenthTriplet
+                   && (beat.patterns[0].hits == std::vector<LoopHit> { { 0, 0, 127 }, { 16, 1, 64 }, { 48, 1, 90 } }),
+                   "imported notes: pads, ticks, bars and grid");
+
+            CHECK (writeMidi (groove, 96, { { 0, 20, 100 } }, 96, false) && ! LoopBeats::read (groove, beat, error, pads)
+                   && error.contains ("pad"), "a MIDI file with no note of this kit is refused");
+            std::array<std::vector<int>, 128> input;
+            input[20] = { 7, 8 };
+            CHECK (LoopBeats::read (groove, beat, error, LoopBeats::notePads (padNotes, input))
+                   && (beat.patterns[0].hits == std::vector<LoopHit> { { 0, 7, 100 } }) && beat.patterns[0].bars == 1,
+                   "notes go to the pads the trigger map plays");
+
+            // Kaia's own file with its notes edited: the notes win, Kaia's data is ignored
+            juce::MidiFile midi;
+            {
+                juce::FileInputStream in (saved);
+                midi.readFrom (in, false);
+            }
+            juce::MidiMessageSequence edited;
+            for (auto* e : *midi.getTrack (0))
+                edited.addEvent (e->message.isNoteOn() && e->message.getNoteNumber() == 51
+                                     ? juce::MidiMessage::noteOn (kLoopMidiChannel, 52, (juce::uint8) 70).withTimeStamp (e->message.getTimeStamp())
+                                     : e->message);
+            edited.updateMatchedPairs();
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote (midi.getTimeFormat());
+            mf.addTrack (edited);
+            auto editedFile = dir.getChildFile ("Edited.mid");
+            {
+                juce::FileOutputStream out (editedFile);
+                mf.writeTo (out, 0);
+            }
+            CHECK (LoopBeats::read (editedFile, beat, error, pads) && beat.swing == 50 && beat.patterns[0].hits.size() == 2
+                   && beat.patterns[0].hits[1].pad == 22 && beat.patterns[0].hits[1].velocity == 70,
+                   "an edited beat is read from its notes");
+        }
 
         CHECK (! LoopBeats::remove (dir.getChildFile ("notes.txt"), dir), "only beat files are deleted");
         CHECK (! LoopBeats::remove (saved, sub) && saved.existsAsFile(), "only beats inside the folder are deleted");
+        CHECK (LoopBeats::remove (legacy, dir) && ! legacy.existsAsFile(), "delete an old beat");
         CHECK (LoopBeats::remove (saved, dir) && ! saved.existsAsFile(), "delete beat");
     }
 

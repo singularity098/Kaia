@@ -578,7 +578,7 @@ KAIA_JNI (jstring, saveLoopBeat) (JNIEnv* env, jclass, jstring name, jboolean ov
     if (! overwrite && LoopBeats::fileFor (dir, n).existsAsFile())
         return jstr (env, "?");
     juce::String error;
-    LoopBeats::save (proc().getLoop(), n, dir, error);
+    LoopBeats::save (proc().getLoop(), n, dir, proc().getPadOutputNotes(), proc().getLoopBpm(), error);
     return jstr (env, error);
 }
 
@@ -587,7 +587,7 @@ KAIA_JNI (jstring, loadLoopBeat) (JNIEnv* env, jclass, jstring path)
 {
     Loop beat;
     juce::String error;
-    if (LoopBeats::read (juce::File (str (env, path)), beat, error))
+    if (LoopBeats::read (juce::File (str (env, path)), beat, error, LoopBeats::notePads (proc().getKit(), proc().getTriggerMap())))
         proc().editLoop ([&] (Loop& l) { LoopBeats::apply (l, beat); });
     return jstr (env, error);
 }
