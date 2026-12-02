@@ -1,4 +1,6 @@
 #include "LoopTemplates.h"
+#include "UserFiles.h"
+#include "../Formats/SampleSource.h"
 
 namespace kaia
 {
@@ -235,6 +237,130 @@ void applyLoopTemplate (Loop& loop, const LoopTemplate& t, const DrumRolePads& p
     add (t.snare, pads.snare);
     add (t.hat, pads.hat);
     sortHits (pattern.hits);
+}
+
+//==============================================================================
+juce::File LoopBeats::defaultDirectory()
+{
+    return UserFiles::configDirectory().getChildFile ("beats");
+}
+
+juce::File LoopBeats::directoryFor (const juce::String& setting)
+{
+    auto path = setting.trim();
+    return path.isNotEmpty() && juce::File::isAbsolutePath (path) ? juce::File (path) : defaultDirectory();
+}
+
+std::vector<LoopBeats::Info> LoopBeats::list (const juce::File& dir)
+{
+    constexpr int maxBeats = 2000;
+    std::vector<Info> result;
+    if (! dir.isDirectory())
+        return result;
+
+    for (const auto& e : juce::RangedDirectoryIterator (dir, true, juce::String ("*") + kExtension,
+                                                        juce::File::findFiles | juce::File::ignoreHiddenFiles))
+    {
+        auto f = e.getFile();
+        if (f.getFileName().startsWithChar ('.'))
+            continue;
+        Info info;
+        info.file = f;
+        info.name = f.getFileNameWithoutExtension();
+        auto parent = f.getParentDirectory();
+        if (parent != dir)
+            info.group = parent.getRelativePathFrom (dir).replaceCharacter ('\\', '/');
+        result.push_back (info);
+        if ((int) result.size() >= maxBeats)
+            break;
+    }
+    std::sort (result.begin(), result.end(), [] (const Info& a, const Info& b)
+    {
+        if (a.group != b.group)
+            return a.group.isEmpty() || (b.group.isNotEmpty() && a.group.compareNatural (b.group) < 0);
+        return a.name.compareNatural (b.name) < 0;
+    });
+    return result;
+}
+
+juce::File LoopBeats::fileFor (const juce::File& dir, const juce::String& name)
+{
+    return dir.getChildFile (UserFiles::safeFileName (name) + kExtension);
+}
+
+bool LoopBeats::save (const Loop& loop, const juce::String& name, const juce::File& dir, juce::String& error, juce::File* savedAs)
+{
+    if (dir == juce::File() || ! dir.createDirectory())
+    {
+        error = "Could not create the beats folder " + dir.getFullPathName();
+        return false;
+    }
+    auto file = fileFor (dir, name);
+
+    Loop beat;
+    beat.numerator = loop.numerator;
+    beat.denominator = loop.denominator;
+    beat.grid = loop.grid;
+    beat.swing = loop.swing;
+    beat.swingUnit = loop.swingUnit;
+    beat.bpm = loop.bpm;
+    beat.patterns[0] = loop.pattern();
+    auto length = beat.lengthTicks (0);
+    auto& hits = beat.patterns[0].hits;     // hits past the end (a pattern made shorter) aren't part of the beat
+    hits.erase (std::remove_if (hits.begin(), hits.end(), [length] (const LoopHit& h) { return h.tick >= length; }), hits.end());
+
+    juce::XmlElement root ("KaiaBeat");
+    root.setAttribute ("version", 1);
+    root.setAttribute ("name", name.trim().isNotEmpty() ? name.trim() : file.getFileNameWithoutExtension());
+    root.addChildElement (beat.toXml().release());
+
+    juce::TemporaryFile temp (file);
+    if (! root.writeTo (temp.getFile()) || ! temp.overwriteTargetFileWithTemporary())
+    {
+        error = "Could not write " + file.getFullPathName();
+        return false;
+    }
+    if (savedAs != nullptr)
+        *savedAs = file;
+    return true;
+}
+
+bool LoopBeats::read (const juce::File& file, Loop& beat, juce::String& error)
+{
+    if (! file.existsAsFile() || file.getSize() > 4 * 1024 * 1024)
+    {
+        error = file.getFileName() + " is missing or too large.";
+        return false;
+    }
+    auto xml = parseXmlFile (file);
+    auto* loopXml = xml != nullptr && xml->hasTagName ("KaiaBeat") ? xml->getChildByName ("Loop") : nullptr;
+    if (loopXml == nullptr)
+    {
+        error = file.getFileName() + " is not a Kaia beat.";
+        return false;
+    }
+    beat = Loop::fromXml (*loopXml);
+    beat.patterns[0] = beat.patterns[(size_t) beat.current];
+    beat.current = 0;
+    return true;
+}
+
+void LoopBeats::apply (Loop& loop, const Loop& beat)
+{
+    loop.numerator = beat.numerator;
+    loop.denominator = beat.denominator;
+    loop.grid = beat.grid;
+    loop.swing = beat.swing;
+    loop.swingUnit = beat.swingUnit;
+    loop.pattern() = beat.patterns[0];
+    loop.clampSettings();
+}
+
+bool LoopBeats::remove (const juce::File& file, const juce::File& dir)
+{
+    if (! file.hasFileExtension (kExtension) || ! file.isAChildOf (dir))
+        return false;
+    return file.deleteFile();
 }
 
 }

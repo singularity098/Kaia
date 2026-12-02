@@ -220,6 +220,10 @@ data class DrumModuleInfo(val id: String, val name: String, val brand: String, v
 @Immutable
 data class TemplateInfo(val index: Int, val name: String, val style: String, val signature: String)
 
+/** A saved beat ("My beats"); group = its subfolder, empty at the top */
+@Immutable
+data class BeatInfo(val name: String, val group: String, val path: String)
+
 @Immutable
 data class PresetInfo(val name: String, val path: String)
 
@@ -267,6 +271,7 @@ object Json {
     }
     fun modules(s: String) = JSONArray(s).objects { DrumModuleInfo(it.optString("id"), it.optString("name"), it.optString("brand"), it.optBoolean("custom")) }
     fun templates(s: String) = JSONArray(s).let { a -> List(a.length()) { i -> a.getJSONObject(i).let { TemplateInfo(i, it.optString("name"), it.optString("style"), it.optString("signature")) } } }
+    fun beats(s: String) = JSONArray(s).objects { BeatInfo(it.optString("name"), it.optString("group"), it.optString("path")) }
     fun presets(s: String) = JSONArray(s).objects { PresetInfo(it.optString("name"), it.optString("path")) }
     fun libraryPacks(s: String) = JSONArray(s).let { a -> List(a.length()) { i -> a.getJSONObject(i).let {
         LibraryPackInfo(i, it.optString("title"), it.optString("path"), it.optString("file"), it.optBoolean("archive"),

@@ -74,6 +74,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         Section("Audio") { AudioSettings() }
         Section("MIDI") { MidiSettings() }
         Section("Drum module map") { DrumMapSettings() }
+        Section("Loop beats") { BeatsFolderSettings() }
 
         Section("Playback") {
             KToggle("Play sample loops (WAV loop points, MPC layer loops)", KaiaStore.state.playLoops, { KaiaStore.setPlayLoops(it) })
@@ -189,6 +190,32 @@ private fun MidiSettings() {
     KDropdown("Loop MIDI out (channel 10)", listOf("None") + outs.map { it.name }, sel + 1, {
         MidiController.setOut(if (it == 0) null else outs[it - 1])
     }, Modifier.width(320.dp))
+}
+
+/** Where the Loop tab's "My beats" live: Kaia's folder or one the user picks (e.g. synced with the desktop) */
+@Composable
+private fun BeatsFolderSettings() {
+    val c = Kaia.colors
+    var custom by remember { mutableStateOf(KaiaStore.setting("beatsFolder", "")) }
+    var folder by remember { mutableStateOf(KaiaStore.beatsFolder()) }
+    var choosing by remember { mutableStateOf(false) }
+    KText("Folder: $folder", style = Kaia.type.small, maxLines = 3)
+    KText("Beats saved in the Loop tab (My beats) go here and are listed from here. Pick a folder you sync " +
+          "(e.g. with Syncthing) to share them with the desktop, whose beats are in its config folder's beats/.",
+          style = Kaia.type.small, color = c.textDim, maxLines = 4)
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KButton("Choose folder…", { choosing = true }, compact = true)
+        if (custom.isNotEmpty()) KButton("Use Kaia's folder", {
+            KaiaStore.setBeatsFolder(""); custom = ""; folder = KaiaStore.beatsFolder()
+        }, compact = true)
+    }
+    if (choosing) FilePickerDialog("Beats folder", true, custom.ifEmpty { KaiaStore.filesFolder() }, { choosing = false }) { picked ->
+        choosing = false
+        picked.firstOrNull()?.let { f ->
+            KaiaStore.setBeatsFolder(f.absolutePath); custom = f.absolutePath; folder = KaiaStore.beatsFolder()
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

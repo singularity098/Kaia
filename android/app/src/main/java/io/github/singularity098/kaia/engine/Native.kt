@@ -101,6 +101,12 @@ object Native {
     @JvmStatic external fun setLoopPlaying(play: Boolean)
     @JvmStatic external fun applyLoopTemplate(index: Int)
     @JvmStatic external fun writeLoopMidi(pattern: Int): String
+    @JvmStatic external fun beatsFolder(): String
+    @JvmStatic external fun beatsJson(): String
+    /** "" saved, "?" the name is taken (overwrite = false), else the error */
+    @JvmStatic external fun saveLoopBeat(name: String, overwrite: Boolean): String
+    @JvmStatic external fun loadLoopBeat(path: String): String
+    @JvmStatic external fun deleteLoopBeat(path: String): Boolean
 
     /** MIDI threads. */
     @JvmStatic external fun midiIn(data: ByteArray, offset: Int, count: Int)

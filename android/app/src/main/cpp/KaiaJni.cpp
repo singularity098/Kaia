@@ -543,6 +543,60 @@ KAIA_JNI (void, applyLoopTemplate) (JNIEnv*, jclass, jint index)
     proc().editLoop ([&] (Loop& l) { applyLoopTemplate (l, list[(size_t) index], pads); });
 }
 
+// My beats: in the folder of the setting beatsFolder (default: the config folder's beats/)
+namespace
+{
+    juce::File beatsDirectory()
+    {
+        return LoopBeats::directoryFor (session->settings->get().getValue ("beatsFolder"));
+    }
+}
+
+KAIA_JNI (jstring, beatsFolder) (JNIEnv* env, jclass)       { return jstr (env, beatsDirectory().getFullPathName()); }
+
+KAIA_JNI (jstring, beatsJson) (JNIEnv* env, jclass)
+{
+    juce::Array<juce::var> list;
+    for (auto& b : LoopBeats::list (beatsDirectory()))
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("name", b.name);
+        o->setProperty ("group", b.group);
+        o->setProperty ("path", b.file.getFullPathName());
+        list.add (juce::var (o));
+    }
+    return jjson (env, list);
+}
+
+// Saves the current pattern. Returns "" when saved, "?" when the name is taken (and !overwrite), else the error
+KAIA_JNI (jstring, saveLoopBeat) (JNIEnv* env, jclass, jstring name, jboolean overwrite)
+{
+    auto n = str (env, name).trim();
+    auto dir = beatsDirectory();
+    if (n.isEmpty())
+        return jstr (env, "Enter a name");
+    if (! overwrite && LoopBeats::fileFor (dir, n).existsAsFile())
+        return jstr (env, "?");
+    juce::String error;
+    LoopBeats::save (proc().getLoop(), n, dir, error);
+    return jstr (env, error);
+}
+
+// Replaces the current pattern with the beat; returns the error, or ""
+KAIA_JNI (jstring, loadLoopBeat) (JNIEnv* env, jclass, jstring path)
+{
+    Loop beat;
+    juce::String error;
+    if (LoopBeats::read (juce::File (str (env, path)), beat, error))
+        proc().editLoop ([&] (Loop& l) { LoopBeats::apply (l, beat); });
+    return jstr (env, error);
+}
+
+KAIA_JNI (jboolean, deleteLoopBeat) (JNIEnv* env, jclass, jstring path)
+{
+    return LoopBeats::remove (juce::File (str (env, path)), beatsDirectory());
+}
+
 // Returns the file's path, or "!error"
 KAIA_JNI (jstring, writeLoopMidi) (JNIEnv* env, jclass, jint pattern)
 {

@@ -21,7 +21,7 @@
   General MIDI) and its drums play a fixed pad layout; edit the note map and save it as your own;
   **MIDI Learn** on any pad. The footer shows every incoming MIDI note and its velocity.
 * **Loop editor**: build drum patterns by lighting up steps on a grid, one row per pad, or start
-  from a template beat. Quarters to 32nds, straight or triplets, swing, per-step velocity, any
+  from a template beat; save your own beats and recall them from *My beats*. Quarters to 32nds, straight or triplets, swing, per-step velocity, any
   time signature, 1–8 bars, eight patterns per instance; the tempo follows your DAW (in time with
   its bars) or is set by hand. Send the pattern out as MIDI, or drag it into your DAW as a MIDI clip.
 * **Library browser**: point Kaia at the folder with all your expansions and samples, then load
@@ -89,7 +89,7 @@ sources), with a native Jetpack Compose interface:
   part after the touch reached Android, so the difference is the touchscreen's own delay. On phones
   the touchscreen is often the larger part, and Bluetooth headphones add 100–250 ms.
 * The Loop tab keeps play, BPM and the patterns on top; *Setup* opens the rest (swing, time, grid,
-  bars, output, templates, clear). On phones it starts closed so the grid gets the room. Scroll the
+  bars, output, templates, my beats, clear). On phones it starts closed so the grid gets the room. Scroll the
   grid with the arrows above the pad names (a bar at a time) or tap/drag the bar strip next to them,
   which shows every bar of the pattern, its hits and the part on screen.
 * The Loop tab's *Drag MIDI* becomes *Share MIDI*: send a pattern as a MIDI file to another app.
@@ -180,6 +180,13 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   the floor, disco, drum and bass, reggaeton, boom bap, hip-hop, trap, funk, breakbeat, 3/4, 6/8,
   7/8): kick, snare and closed hi-hat, on the pads whose names say so (Kick, BD, Snare, SD, HH,
   Closed Hat...), else the pads that play GM notes 36/38/42, else A01/A02/A03 of the shown bank.
+  **My beats** keeps your own beats: *Save pattern as a beat…* stores the current pattern with its
+  time signature, grid, swing and length (not the tempo) as `<name>.kaiabeat` in the config folder's
+  `beats/`, and the menu lists them to recall one into the current pattern (it asks before replacing
+  hits). A beat plays the same pad positions in any kit. Subfolders of `beats/` appear as groups;
+  the menu also deletes beats and opens the folder. The folder is read every time the menu opens,
+  so beats that arrive by file sync show up at once. On Android, *Settings → Loop beats* picks the
+  folder: point it at a folder you sync with the desktop's `beats/` (e.g. with Syncthing) to share them.
   **Play** starts and stops the loop.
   With **Sync to DAW** on, the loop plays while the DAW's transport runs, at its tempo and lined up
   with its bars (Play arms it; in the standalone app, which has no transport, it simply runs at the
@@ -304,9 +311,11 @@ Settings, presets and the library index live in one folder:
 `settings.xml` (recent files, library and Files tab folders, drum module and edited notes, learned
 notes, hi-hat choke, theme and pad tint, window zoom, sample loops, library view and fling),
 `presets/*.kaiapreset`, `drum-maps/*.kaiamap` (your own drum maps), `favourites.txt` (starred
-library programs and samples), `midi/` (Loop patterns dragged out as MIDI files) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
+library programs and samples), `midi/` (Loop patterns dragged out as MIDI files), `beats/*.kaiabeat`
+(the Loop tab's *My beats*) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
 they are moved automatically. Kaia never writes anywhere else, and in particular never into your
-sample library or expansion files.
+sample library or expansion files. The one exception is a beats folder you choose yourself on
+Android (*Settings → Loop beats*): beats are saved and deleted there.
 
 ## Latency
 

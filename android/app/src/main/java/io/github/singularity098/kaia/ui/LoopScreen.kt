@@ -56,6 +56,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import io.github.singularity098.kaia.engine.BeatInfo
 import io.github.singularity098.kaia.engine.KaiaStore
 import io.github.singularity098.kaia.engine.LoopInfo
 import io.github.singularity098.kaia.engine.Native
@@ -85,7 +86,18 @@ fun LoopScreen(modifier: Modifier = Modifier, compact: Boolean = false) {
     val live = KaiaStore.live
     val context = LocalContext.current
     var templatesOpen by remember { mutableStateOf(false) }
+    var beatsOpen by remember { mutableStateOf(false) }
+    var savingBeat by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf("") }
+    var replaceName by remember { mutableStateOf("") }
+    var loadingBeat by remember { mutableStateOf<BeatInfo?>(null) }
+    var deletingBeats by remember { mutableStateOf(false) }
+    var deleteBeat by remember { mutableStateOf<BeatInfo?>(null) }
+    var beats by remember { mutableStateOf(emptyList<BeatInfo>()) }
     var message by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(message) {
+        if (message.isNotEmpty()) { kotlinx.coroutines.delay(6000); message = "" }
+    }
     var setupOpen by rememberSaveable { mutableStateOf(!compact) }
 
     Column(modifier) {
@@ -139,6 +151,28 @@ fun LoopScreen(modifier: Modifier = Modifier, compact: Boolean = false) {
                             }
                         }
                     }
+                    Box {
+                        KButton("My beats", { beats = KaiaStore.beats(); beatsOpen = true }, compact = true)
+                        KMenu(beatsOpen, { beatsOpen = false }) {
+                            KMenuItem("Save pattern ${loop.current + 1} as a beat…", enabled = !loop.pattern.isEmpty) {
+                                beatsOpen = false; saveError = ""; savingBeat = true
+                            }
+                            KText("MY BEATS", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = Kaia.type.tiny, color = c.textDim)
+                            if (beats.isEmpty()) KMenuItem("No saved beats yet", enabled = false) {}
+                            var lastGroup = ""
+                            for (b in beats) {
+                                if (b.group != lastGroup) {
+                                    lastGroup = b.group
+                                    KText(b.group.uppercase(), Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = Kaia.type.tiny, color = c.textDim)
+                                }
+                                KMenuItem(b.name) {
+                                    beatsOpen = false
+                                    if (loop.pattern.isEmpty) message = KaiaStore.loadBeat(b).ifEmpty { "Beat: ${b.name}" } else loadingBeat = b
+                                }
+                            }
+                            if (beats.isNotEmpty()) KMenuItem("Delete a beat…") { beatsOpen = false; deletingBeats = true }
+                        }
+                    }
                     KButton("Clear", { KaiaStore.editLoop("clearPattern" to true) }, compact = true, enabled = !loop.pattern.isEmpty)
                     KButton("Share MIDI", {
                         val result = Native.writeLoopMidi(loop.current)
@@ -162,6 +196,39 @@ fun LoopScreen(modifier: Modifier = Modifier, compact: Boolean = false) {
         }
         if (status.isNotEmpty()) KText(status, Modifier.padding(top = 6.dp), style = Kaia.type.small, color = c.textDim, maxLines = 3)
         StepGrid(loop, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), compact)
+    }
+
+    val folderHint = "Saved in ${KaiaStore.beatsFolder()} (the folder can be changed in Settings)."
+    if (savingBeat) TextPrompt("Save pattern ${loop.current + 1} as a beat", "", "Save", { savingBeat = false }, { name ->
+        when (val result = Native.saveLoopBeat(name, false)) {
+            "" -> { savingBeat = false; message = "Saved the beat ${name.trim()}" }
+            "?" -> { savingBeat = false; replaceName = name }
+            else -> saveError = result
+        }
+    }, hint = saveError.ifEmpty { folderHint })
+    if (replaceName.isNotEmpty()) ConfirmDialog("Replace beat", "A beat called \"${replaceName.trim()}\" already exists. Replace it?", "Replace",
+                                                { replaceName = "" }) {
+        val result = Native.saveLoopBeat(replaceName, true)
+        message = result.ifEmpty { "Saved the beat ${replaceName.trim()}" }
+        replaceName = ""
+    }
+    loadingBeat?.let { b ->
+        ConfirmDialog("Replace pattern ${loop.current + 1}", "Replace pattern ${loop.current + 1} with the beat \"${b.name}\"? " +
+                      "(Pick an empty pattern to keep this one.)", "Replace", { loadingBeat = null }) {
+            loadingBeat = null
+            message = KaiaStore.loadBeat(b).ifEmpty { "Beat: ${b.name}" }
+        }
+    }
+    if (deletingBeats) ChoiceDialog("Delete a beat", beats.map { if (it.group.isEmpty()) it.name else "${it.group}/${it.name}" }, -1,
+                                    { deletingBeats = false }) { i ->
+        deletingBeats = false
+        deleteBeat = beats.getOrNull(i)
+    }
+    deleteBeat?.let { b ->
+        ConfirmDialog("Delete beat", "Delete the beat \"${b.name}\"?", "Delete", { deleteBeat = null }) {
+            deleteBeat = null
+            message = if (Native.deleteLoopBeat(b.path)) "Deleted ${b.name}" else "Couldn't delete ${b.name}"
+        }
     }
 }
 

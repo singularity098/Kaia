@@ -1,5 +1,6 @@
 #include "LoopEditor.h"
 #include "../Model/LoopTemplates.h"
+#include <map>
 
 #include <numeric>
 
@@ -749,6 +750,11 @@ LoopEditor::LoopEditor (KaiaProcessor& p) : processor (p)
     templatesButton.onClick = [this] { showTemplateMenu(); };
     addAndMakeVisible (templatesButton);
 
+    beatsButton.setTooltip ("Your own beats: save this pattern, or recall one you saved (kept in "
+                            + LoopBeats::defaultDirectory().getFullPathName() + ")");
+    beatsButton.onClick = [this] { showBeatsMenu(); };
+    addAndMakeVisible (beatsButton);
+
     clearButton.setTooltip ("Remove every hit of this pattern (all banks)");
     clearButton.onClick = [this]
     {
@@ -991,19 +997,155 @@ void LoopEditor::showTemplateMenu()
             safe->showMessage (juce::String (t.name) + ": " + parts.joinIntoString (", "));
         };
 
-        auto& loop = safe->processor.getLoop();
-        if (loop.pattern().isEmpty())
+        safe->replacePattern ("\"" + juce::String (loopTemplates()[(size_t) result - 1].name) + "\"", apply);
+    });
+}
+
+void LoopEditor::replacePattern (const juce::String& what, std::function<void()> apply)
+{
+    auto& loop = processor.getLoop();
+    if (loop.pattern().isEmpty())
+    {
+        apply();
+        return;
+    }
+    auto number = juce::String (loop.current + 1);
+    auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "Replace pattern " + number,
+                                                                "Replace pattern " + number + " with " + what
+                                                                    + "? (Pick an empty pattern above the grid to keep this one.)",
+                                                                "Replace", "Cancel", this);
+    juce::AlertWindow::showAsync (options, [apply] (int r) { if (r == 1) apply(); });
+}
+
+void LoopEditor::showBeatsMenu()
+{
+    auto dir = LoopBeats::defaultDirectory();
+    auto beats = LoopBeats::list (dir);
+    auto& loop = processor.getLoop();
+    constexpr int saveId = 1, showFolderId = 2, loadBase = 1000, deleteBase = 100000;
+
+    juce::PopupMenu menu;
+    menu.addItem (saveId, "Save pattern " + juce::String (loop.current + 1) + " as a beat...", ! loop.pattern().isEmpty());
+    menu.addSeparator();
+    menu.addSectionHeader ("My beats");
+    if (beats.empty())
+        menu.addItem (-1, "No saved beats yet", false);
+
+    juce::PopupMenu deleteMenu;
+    std::map<juce::String, juce::PopupMenu> groups;
+    std::vector<juce::String> groupOrder;
+    for (size_t i = 0; i < beats.size(); ++i)
+    {
+        auto& b = beats[i];
+        deleteMenu.addItem (deleteBase + (int) i, b.group.isEmpty() ? b.name : b.group + "/" + b.name);
+        if (b.group.isEmpty())
         {
-            apply();
+            menu.addItem (loadBase + (int) i, b.name);
+            continue;
+        }
+        if (groups.find (b.group) == groups.end())
+            groupOrder.push_back (b.group);
+        groups[b.group].addItem (loadBase + (int) i, b.name);
+    }
+    for (auto& g : groupOrder)
+        menu.addSubMenu (g, groups[g]);
+
+    menu.addSeparator();
+    menu.addSubMenu ("Delete a beat", deleteMenu, ! beats.empty());
+    menu.addItem (showFolderId, "Show the beats folder");
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&beatsButton),
+                        [safe = juce::Component::SafePointer<LoopEditor> (this), beats, dir] (int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+        if (result == saveId)
+        {
+            safe->saveBeatDialog();
+        }
+        else if (result == showFolderId)
+        {
+            dir.createDirectory();
+            dir.revealToUser();
+        }
+        else if (result >= deleteBase && result - deleteBase < (int) beats.size())
+        {
+            auto beat = beats[(size_t) (result - deleteBase)];
+            auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "Delete beat",
+                                                                        "Delete the beat \"" + beat.name + "\"?", "Delete", "Cancel",
+                                                                        safe.getComponent());
+            juce::AlertWindow::showAsync (options, [safe, beat, dir] (int r)
+            {
+                if (r == 1 && safe != nullptr)
+                    safe->showMessage (LoopBeats::remove (beat.file, dir) ? "Deleted " + beat.name : "Couldn't delete " + beat.file.getFullPathName());
+            });
+        }
+        else if (result >= loadBase && result - loadBase < (int) beats.size())
+        {
+            safe->loadBeat (beats[(size_t) (result - loadBase)].file);
+        }
+    });
+}
+
+void LoopEditor::loadBeat (const juce::File& file)
+{
+    Loop beat;
+    juce::String error;
+    if (! LoopBeats::read (file, beat, error))
+    {
+        showMessage (error);
+        return;
+    }
+    auto name = file.getFileNameWithoutExtension();
+    replacePattern ("the beat \"" + name + "\"", [safe = juce::Component::SafePointer<LoopEditor> (this), beat, name]
+    {
+        if (safe == nullptr)
+            return;
+        safe->processor.editLoop ([&] (Loop& l) { LoopBeats::apply (l, beat); });
+        safe->refresh();
+        safe->showMessage ("Beat: " + name);
+    });
+}
+
+void LoopEditor::saveBeatDialog()
+{
+    auto dir = LoopBeats::defaultDirectory();
+    beatDialog = std::make_unique<juce::AlertWindow> ("Save beat",
+                                                      "Saves pattern " + juce::String (processor.getLoop().current + 1)
+                                                      + " with its time signature, grid and swing in " + dir.getFullPathName()
+                                                      + ".\nIt plays the same pads in any kit.",
+                                                      juce::MessageBoxIconType::NoIcon, this);
+    beatDialog->addTextEditor ("name", {}, "Name");
+    beatDialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    beatDialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    beatDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, dir] (int result)
+    {
+        auto name = beatDialog != nullptr ? beatDialog->getTextEditorContents ("name").trim() : juce::String();
+        beatDialog.reset();
+        if (result != 1 || name.isEmpty())
+            return;
+
+        auto save = [safe = juce::Component::SafePointer<LoopEditor> (this), name, dir]
+        {
+            if (safe == nullptr)
+                return;
+            juce::String error;
+            juce::File saved;
+            if (LoopBeats::save (safe->processor.getLoop(), name, dir, error, &saved))
+                safe->showMessage ("Saved the beat " + saved.getFileNameWithoutExtension());
+            else
+                safe->showMessage (error);
+        };
+        if (! LoopBeats::fileFor (dir, name).existsAsFile())
+        {
+            save();
             return;
         }
-        auto number = juce::String (loop.current + 1);
-        auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "Replace pattern " + number,
-                                                                    "Replace pattern " + number + " with \"" + loopTemplates()[(size_t) result - 1].name
-                                                                        + "\"? (Pick an empty pattern above the grid to keep this one.)",
-                                                                    "Replace", "Cancel", safe.getComponent());
-        juce::AlertWindow::showAsync (options, [apply] (int r) { if (r == 1) apply(); });
-    });
+        auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "Replace beat",
+                                                                    "A beat called \"" + name + "\" already exists. Replace it?",
+                                                                    "Replace", "Cancel", this);
+        juce::AlertWindow::showAsync (options, [save] (int r) { if (r == 1) save(); });
+    }), false);
 }
 
 void LoopEditor::showMidiMenu()
@@ -1084,14 +1226,24 @@ void LoopEditor::resized()
     r.removeFromTop (6);
     auto row2 = r.removeFromTop (26);
     auto box = narrow ? 44 : 52;
-    timeLabel.setBounds (row2.removeFromLeft (30));
-    row2.removeFromLeft (5);
+    // Narrow: "4/4" and "1/16" go without their captions (the boxes have tooltips), so Templates
+    // and My beats keep room for their names
+    timeLabel.setVisible (! narrow);
+    gridLabel.setVisible (! narrow);
+    if (! narrow)
+    {
+        timeLabel.setBounds (row2.removeFromLeft (30));
+        row2.removeFromLeft (5);
+    }
     numeratorBox.setBounds (row2.removeFromLeft (box));
     row2.removeFromLeft (12);       // the slash is painted
     denominatorBox.setBounds (row2.removeFromLeft (box));
     row2.removeFromLeft (8);
-    gridLabel.setBounds (row2.removeFromLeft (28));
-    row2.removeFromLeft (5);
+    if (! narrow)
+    {
+        gridLabel.setBounds (row2.removeFromLeft (28));
+        row2.removeFromLeft (5);
+    }
     gridBox.setBounds (row2.removeFromLeft (narrow ? 64 : 70));
     row2.removeFromLeft (8);
     barsLabel.setBounds (row2.removeFromLeft (30));
@@ -1100,7 +1252,10 @@ void LoopEditor::resized()
     row2.removeFromLeft (8);
     clearButton.setBounds (row2.removeFromRight (narrow ? 46 : 56));
     row2.removeFromRight (narrow ? 4 : 6);
-    templatesButton.setBounds (row2.removeFromRight (juce::jlimit (0, 90, row2.getWidth())));
+    auto presetWidth = juce::jlimit (0, 90, (row2.getWidth() - 6) / 2);
+    templatesButton.setBounds (row2.removeFromRight (presetWidth));
+    row2.removeFromRight (6);
+    beatsButton.setBounds (row2.removeFromRight (presetWidth));
 
     // Patterns, status, MIDI
     r.removeFromTop (6);

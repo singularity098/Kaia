@@ -25,6 +25,8 @@ The owner built this to replace Kontakt Player for drum libraries because Kontak
 * Keep `README.md` (user-facing) and this file in sync when behaviour, options or formats change.
 * **Never write into the user's library** (expansions, program folders, samples). Kaia writes
   only inside the config folder (`UserFiles::configDirectory()`): settings, presets, library cache.
+  One exception, the owner's request: on Android the user may pick the beats folder (setting
+  `beatsFolder`, for syncing beats with Syncthing); beats are saved to and deleted from it.
 * Don't commit build output (`build*/` is ignored), generated `.xpn` packs, or third-party MPC
   files used for testing (they belong to other projects; keep them outside the repo).
 
@@ -41,10 +43,12 @@ Source/
                             quarter), shared time signature, grid (1/4..1/32, triplets), swing, sync/BPM,
                             output (pads / MIDI); XML for the state; makeLoopMidiFile (SMF for dragging)
   Model/LoopTemplates       template beats (kick/snare/closed hat as step strings), findDrumPads (by name,
-                            GM note, then A01-A03), applyLoopTemplate
+                            GM note, then A01-A03), applyLoopTemplate; LoopBeats (the user's saved beats,
+                            "My beats": <name>.kaiabeat files, see "My beats" below)
   Model/UserFiles           config folder (XDG on Linux, KAIA_CONFIG_DIR override, legacy
                             ~/Kaia migration), SharedSettings (PropertiesFile), Presets, drum-maps/,
-                            Favourites (favourites.txt), midi/ (dragged-out Loop patterns, last 16 kept)
+                            Favourites (favourites.txt), midi/ (dragged-out Loop patterns, last 16 kept),
+                            beats/ (the Loop tab's saved beats; LoopBeats::defaultDirectory)
   Formats/
     ZipReader               own zip reader: stored + deflate, Zip64, detects encryption (never decrypts)
     SampleSource            audio decoding (JUCE formats + .SND), SampleIndex (find samples by name),
@@ -215,6 +219,19 @@ braces on their own line).
   Instance state like the disabled pads: kept across kit loads, saved in `KaiaState` (`<Loop>` with
   `<Pattern index bars hits>` children and `playing`; only a synced loop resumes playing on restore;
   the first version's `bars`/`hits` attributes on `<Loop>` load into pattern 1), not in presets.
+* My beats (owner's request, 2026-12-02): the Loop tab's *My beats* menu (desktop: button next to
+  Templates; Android: in *Setup*) saves the current pattern as `<name>.kaiabeat` (`LoopBeats::save`:
+  `<KaiaBeat version="1">` holding a `<Loop>` whose pattern 0 is the beat, with numerator,
+  denominator, grid, swing, swing unit; bpm is stored but not applied) and recalls one into the
+  current pattern (`LoopBeats::read` + `apply`, through `editLoop`; asks before replacing hits).
+  Hits keep their pad indices (positions, all banks), unlike templates, which look for drum roles.
+  Folder: desktop always `LoopBeats::defaultDirectory()` (`<config>/beats`); Android uses the
+  shared setting `beatsFolder` (`LoopBeats::directoryFor`, absolute path or default; Settings →
+  Loop beats) so a Syncthing folder can be shared with the desktop's `beats/`. `list()` walks the
+  folder (subfolders = groups, hidden files skipped, at most 2000) every time a menu opens: no
+  cache, so synced files appear at once. Files are read with `parseXmlFile` (size-capped); delete
+  only removes `.kaiabeat` files inside the folder. In narrow layouts the Time/Grid captions are
+  hidden to leave room for both buttons.
 * Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: long press > *Clone another
   pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
   `copyPadKeepingNotes` (Kit.h, also used by Copy/Paste): layers and every setting, the target keeps
@@ -447,7 +464,7 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
 * XPM drum programs saved by real MPC 2.x/3.x software haven't been tested yet (only synthetic
   files and an MPC 2.1 keygroup template). Envelope time curves and mute/simult targets are the
   least certain mappings.
-* Loop tab: no pattern chaining/song mode, no MIDI-triggered pattern switches, time signature and
+* Loop tab: My beats are Kaia files (`.kaiabeat`), no import of `.mid` grooves yet; no pattern chaining/song mode, no MIDI-triggered pattern switches, time signature and
   swing shared by all patterns, MIDI out channel fixed at 10. Synced playback was checked with
   synthetic host positions only; dragging MIDI into DAWs (X11 file drag) not yet tried in a host.
 * Not implemented: MPC insert effects, LFOs, pitch/filter envelopes, Q-links, warp,

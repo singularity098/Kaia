@@ -230,6 +230,12 @@ object KaiaStore {
     fun setLoopPlaying(play: Boolean) = Native.setLoopPlaying(play)
     fun applyLoopTemplate(index: Int) { Native.applyLoopTemplate(index); refreshLoop() }
     fun templates(): List<TemplateInfo> = Json.templates(Native.templatesJson())
+    /** My beats: listed from the folder every time (Syncthing may have brought new ones) */
+    fun beats(): List<BeatInfo> = Json.beats(Native.beatsJson())
+    fun loadBeat(beat: BeatInfo): String = Native.loadLoopBeat(beat.path).also { refreshLoop() }
+    fun beatsFolder(): String = Native.beatsFolder()
+    /** "" = Kaia's own folder (files/kaia/beats) */
+    fun setBeatsFolder(path: String) = setSetting("beatsFolder", path)
 
     // --- Library ---
     fun libraryStatus(): LibraryStatus = Json.libraryStatus(Native.libraryStatus())

@@ -10,7 +10,7 @@ namespace kaia
 // Click a cell to light it (a hit), click it again to clear it; drag to paint or erase several.
 // Right-click (or shift-click) toggles an accent; the velocity lane under the grid sets the
 // selected pad's velocities. Eight patterns (picked while playing: they take over at the end of
-// the playing one), swing, templates, MIDI out and dragging a pattern into the DAW as MIDI.
+// the playing one), swing, templates, the user's own saved beats, MIDI out and dragging a pattern into the DAW as MIDI.
 // Tempo follows the DAW (Sync) or is set here.
 class LoopEditor : public juce::Component,
                    private juce::Timer
@@ -36,13 +36,18 @@ private:
     void updateControls();
     void updateGridSize();
     void showTemplateMenu();
+    void showBeatsMenu();
+    void saveBeatDialog();
+    void loadBeat (const juce::File&);
+    // Runs apply() at once when the current pattern is empty, else after asking to replace it
+    void replacePattern (const juce::String& what, std::function<void()> apply);
     void showMidiMenu();
     void saveMidiFileAs();
     void showMessage (const juce::String& text);    // in the status line for a few seconds
     int rowToPad (int row) const noexcept   { return processor.selectedBank * kPadsPerBank + (kPadsPerBank - 1 - row); }
 
     KaiaProcessor& processor;
-    juce::TextButton playButton { "Play" }, clearButton { "Clear" }, templatesButton { "Templates" };
+    juce::TextButton playButton { "Play" }, clearButton { "Clear" }, templatesButton { "Templates" }, beatsButton { "My beats" };
     juce::ToggleButton syncButton { "Sync to DAW" };
     juce::Slider bpmSlider, swingSlider;
     juce::ComboBox numeratorBox, denominatorBox, gridBox, barsBox, swingUnitBox;
@@ -52,6 +57,7 @@ private:
     std::unique_ptr<PatternBar> patternBar;
     std::unique_ptr<MidiButton> midiButton;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<juce::AlertWindow> beatDialog;
     juce::Viewport viewport;
     int shownBank = -1, shownStep = -1, shownPlayingPattern = -2;
     juce::String shownStatus, message;

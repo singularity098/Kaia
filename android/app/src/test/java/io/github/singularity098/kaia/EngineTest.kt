@@ -77,6 +77,33 @@ class EngineTest {
         assertTrue(file, !file.startsWith("!") && java.io.File(file).length() > 20)
     }
 
+    @Test fun beatsSaveListLoadAndDelete() {
+        val dir = kotlin.io.path.createTempDirectory("beats").toFile()
+        KaiaStore.setBeatsFolder(dir.absolutePath)
+        try {
+            assertEquals(dir.absolutePath, KaiaStore.beatsFolder())
+            KaiaStore.editLoop("current" to 2)
+            KaiaStore.editLoop("clearPattern" to true, "bars" to 2)
+            KaiaStore.setLoopCell(7, 5, 90)
+            assertEquals("", Native.saveLoopBeat("Groove", false))
+            assertEquals("?", Native.saveLoopBeat("Groove", false))
+            assertEquals("", Native.saveLoopBeat("Groove", true))
+            val beats = KaiaStore.beats()
+            assertEquals(listOf("Groove"), beats.map { it.name })
+            assertTrue(java.io.File(beats[0].path).parentFile == dir)
+
+            KaiaStore.editLoop("current" to 4)
+            assertEquals("", KaiaStore.loadBeat(beats[0]))
+            assertEquals(90, KaiaStore.loop.cellVelocity(7, 5))
+            assertEquals(2, KaiaStore.loop.pattern.bars)
+            assertTrue(Native.deleteLoopBeat(beats[0].path))
+            assertTrue(KaiaStore.beats().isEmpty())
+        } finally {
+            KaiaStore.setBeatsFolder("")
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun stateSavesAndRestores() {
         KaiaStore.editPad(4, "tune" to 3.0f)
         val saved = Native.saveState()

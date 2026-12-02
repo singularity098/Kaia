@@ -1790,6 +1790,67 @@ static void testLoopFeatures()
         }
     }
 
+    // My beats: saved patterns
+    {
+        auto dir = workDir.getChildFile ("Beats");
+        dir.deleteRecursively();
+        CHECK (LoopBeats::list (dir).empty(), "no beats folder: no beats");
+        CHECK (LoopBeats::directoryFor ("") == LoopBeats::defaultDirectory() && LoopBeats::directoryFor ("relative/x") == LoopBeats::defaultDirectory()
+               && LoopBeats::directoryFor (dir.getFullPathName()) == dir, "beats folder setting");
+        CHECK (LoopBeats::defaultDirectory().isAChildOf (UserFiles::configDirectory()), "default beats folder is in the config folder");
+
+        Loop src;
+        src.current = 3;
+        src.numerator = 7;
+        src.denominator = 8;
+        src.grid = LoopGrid::EighthTriplet;
+        src.swing = 60;
+        src.swingUnit = LoopGrid::Eighth;
+        src.bpm = 93.0;
+        src.pattern().bars = 2;
+        src.pattern().hits = { { 0, 0, 127 }, { 16, 21, 50 }, { 40, 100, 90 } };
+        src.pattern().hits.push_back ({ src.lengthTicks() + 4, 2, 100 });     // past the end: not saved
+        src.patterns[0].hits = { { 0, 5, 100 } };
+        juce::String error;
+        juce::File saved;
+        CHECK (LoopBeats::save (src, "  Odd/Groove: 7  ", dir, error, &saved), "save beat: " << error);
+        CHECK (saved.isAChildOf (dir) && saved.hasFileExtension (LoopBeats::kExtension) && ! saved.getFileName().contains ("/"),
+               "beat file name is safe: " << saved.getFullPathName());
+
+        auto sub = dir.getChildFile ("Funk");
+        sub.createDirectory();
+        Loop other;
+        other.pattern().hits = { { 12, 1, 100 } };
+        CHECK (LoopBeats::save (other, "Alpha", sub, error), "save beat in a subfolder");
+        dir.getChildFile (".hidden.kaiabeat").replaceWithText ("x");
+        dir.getChildFile ("notes.txt").replaceWithText ("x");
+        dir.getChildFile ("Broken.kaiabeat").replaceWithText ("<KaiaBeat><nope/></KaiaBeat>");
+
+        auto beats = LoopBeats::list (dir);
+        CHECK (beats.size() == 3 && beats[0].group.isEmpty() && beats[2].group == "Funk" && beats[2].name == "Alpha",
+               "beats listed, subfolders as groups last (" << (int) beats.size() << ")");
+
+        Loop beat;
+        CHECK (! LoopBeats::read (dir.getChildFile ("Broken.kaiabeat"), beat, error) && error.isNotEmpty(), "broken beat refused");
+        CHECK (LoopBeats::read (saved, beat, error), "read beat: " << error);
+        Loop target;
+        target.current = 5;
+        target.syncToHost = false;
+        target.bpm = 140.0;
+        target.patterns[1].hits = { { 0, 9, 100 } };
+        LoopBeats::apply (target, beat);
+        CHECK (target.current == 5 && target.numerator == 7 && target.denominator == 8 && target.grid == LoopGrid::EighthTriplet
+               && target.swing == 60 && target.swingUnit == LoopGrid::Eighth && target.pattern().bars == 2,
+               "beat brings its time signature, grid, swing and length");
+        CHECK (target.pattern().hits.size() == 3 && (target.pattern().hits[2] == LoopHit { 40, 100, 90 }),
+               "beat brings its hits on the same pads");
+        CHECK (std::abs (target.bpm - 140.0) < 1e-9 && ! target.syncToHost && target.patterns[1].hits.size() == 1, "tempo, sync and other patterns kept");
+
+        CHECK (! LoopBeats::remove (dir.getChildFile ("notes.txt"), dir), "only beat files are deleted");
+        CHECK (! LoopBeats::remove (saved, sub) && saved.existsAsFile(), "only beats inside the folder are deleted");
+        CHECK (LoopBeats::remove (saved, dir) && ! saved.existsAsFile(), "delete beat");
+    }
+
     // Finding the kick, snare and hi-hat
     {
         auto kit = Kit::makeEmpty();
