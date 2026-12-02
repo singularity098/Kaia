@@ -7,4 +7,5 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
     <color name="kaia_background">#FF0A0B0D</color>
+    <color name="kaia_icon_background">#FF0D0F12</color>
 </resources>

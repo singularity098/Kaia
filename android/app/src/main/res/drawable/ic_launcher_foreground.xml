@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pad K of Resources/Logo/kaia-app-icon.svg as the adaptive icon's foreground: 52dp tall in the
+     108dp canvas, so it fits the 72dp circle the splash screen shows and the launchers' 66dp safe zone -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="33.3529" android:translateY="28.0000" android:scaleX="0.38235" android:scaleY="0.38235">
+        <path android:fillColor="#FFEEF1F5" android:pathData="M5,0h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM5,28h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM5,56h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM5,84h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM5,112h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5z" />
+        <path android:fillColor="#FF1A1E24" android:pathData="M33,0h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM61,0h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM33,28h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM89,28h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM61,56h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM89,56h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM33,84h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM89,84h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM33,112h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM61,112h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5z" />
+        <path android:fillColor="#FF3D8BFF" android:pathData="M89,0h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM61,28h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM33,56h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM61,84h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5zM89,112h14q5,0 5,5v14q0,5 -5,5h-14q-5,0 -5,-5v-14q0,-5 5,-5z" />
+    </group>
+</vector>

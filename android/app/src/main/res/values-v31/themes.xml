@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ splash screen: Kaia's background behind the icon instead of the system default -->
+    <style name="Theme.Kaia" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kaia_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/kaia_background</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/kaia_icon_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>
