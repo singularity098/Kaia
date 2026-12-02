@@ -150,6 +150,11 @@ object KaiaStore {
         refreshPad(index)
     }
 
+    fun clonePad(target: Int, source: Int) {
+        Native.clonePad(target, source)
+        refreshPad(target)
+    }
+
     fun editLayer(pad: Int, layer: Int, vararg patch: Pair<String, Any?>) {
         Native.editLayer(pad, layer, Json.patch(*patch))
         refreshPad(pad)

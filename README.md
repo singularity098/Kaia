@@ -72,7 +72,8 @@ sources), with a native Jetpack Compose interface:
 * Pads play on touch-down at a velocity from where you hit them (top = hardest; or always 127),
   several fingers at once. Slide a finger across the pads to play each pad it passes over (at the
   velocity it landed with). A long press opens the pad's menu (samples, rename, MIDI Learn, mute,
-  solo, clear).
+  solo, clone another pad, clear). *Clone another pad* copies a pad's samples and settings onto this
+  one, which keeps its own note.
 * **MIDI**: every MIDI device Android sees is connected automatically (USB, e.g. an e-drum module
   through an OTG adapter; Bluetooth MIDI once Android has connected it); switch devices off in Settings. The
   Loop tab can send its notes to a MIDI device too.
@@ -137,7 +138,8 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   them onto the window. Recent files are under *Open → Recent*.
 * **Programs** lists every program in the open expansion or folder; click one or use the arrow
   keys to switch kits. `<` and `>` step through them.
-* **Pads**: click to play (higher on the pad = harder hit). Right-click for load/copy/paste/clear.
+* **Pads**: click to play (higher on the pad = harder hit). Right-click for load/copy/paste/clear,
+  or *Clone pad from* to copy another pad's samples and settings onto it (it keeps its own note).
   Drop audio files on a pad to replace its sample; several files become round-robin layers.
 * **Switching pads off**: the power button above pad 16 enters on/off mode. Tap pads to switch
   them off or on (in every bank: switching off A05 also switches off B05, C05, ...); the power

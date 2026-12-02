@@ -343,6 +343,11 @@ KAIA_JNI (void, editPad) (JNIEnv* env, jclass, jint padIndex, jstring patch)
     proc().editPad (padIndex, [&v] (Pad& p) { json::applyPadPatch (p, v); });
 }
 
+KAIA_JNI (void, clonePad) (JNIEnv*, jclass, jint target, jint source)
+{
+    proc().clonePad (target, source);
+}
+
 KAIA_JNI (void, editLayer) (JNIEnv* env, jclass, jint padIndex, jint layer, jstring patch)
 {
     auto v = parse (env, patch);

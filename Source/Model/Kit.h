@@ -169,6 +169,10 @@ struct Kit
 // The note map the MPC uses for a fresh drum program, pad A01..H16.
 int defaultPadNote (int padIndex);
 juce::String padName (int padIndex);          // "A01" etc.
+
+// Copies `source` (layers and every setting) onto `target`, keeping the target's trigger note
+// (drum pad) or key range (keygroup): Copy/Paste and Clone pad.
+void copyPadKeepingNotes (Pad& target, const Pad& source);
 juce::String noteName (int midiNote);         // "C#1 (37)"
 
 // MPC levels: 0..1 fader position where 0.707946 is 0 dB and 1.0 is +6 dB.

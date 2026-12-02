@@ -1015,6 +1015,15 @@ void KaiaProcessor::editPad (int padIndex, const std::function<void (Pad&)>& edi
     rebuildRuntime();
 }
 
+void KaiaProcessor::clonePad (int target, int source)
+{
+    if (target == source || target < 0 || source < 0
+         || target >= (int) kit.pads.size() || source >= (int) kit.pads.size())
+        return;
+    auto copy = kit.pads[(size_t) source];
+    editPad (target, [&copy] (Pad& p) { copyPadKeepingNotes (p, copy); });
+}
+
 void KaiaProcessor::editKit (const std::function<void (Kit&)>& edit)
 {
     edit (kit);

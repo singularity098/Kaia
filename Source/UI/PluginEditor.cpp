@@ -755,6 +755,29 @@ void KaiaEditor::showPadMenu (int pad, juce::Point<int>)
     menu.addSeparator();
     menu.addItem (3, "Copy pad", hasLayers);
     menu.addItem (4, "Paste pad", clipboard != nullptr);
+    {
+        // Clone: every other pad with samples, by bank (ids 100 + pad index)
+        juce::PopupMenu clone;
+        for (int b = 0; b < kNumBanks; ++b)
+        {
+            juce::PopupMenu bank;
+            for (int i = b * kPadsPerBank; i < juce::jmin ((b + 1) * kPadsPerBank, (int) kit.pads.size()); ++i)
+            {
+                auto& src = kit.pads[(size_t) i];
+                if (i == pad || src.layers.empty())
+                    continue;
+                auto name = src.name.isNotEmpty() && ! src.isKeygroup() ? src.name : src.layers.front().name.trim();
+                if (name.isEmpty())
+                    name = src.layers.front().sample.displayName();
+                bank.addItem (100 + i, (src.isKeygroup() ? "KG " + juce::String (i + 1) : padName (i)) + "   " + name);
+            }
+            if (bank.getNumItems() > 0)
+                clone.addSubMenu (kit.isKeygroupProgram ? "Keygroups " + juce::String (b * kPadsPerBank + 1) + "-" + juce::String ((b + 1) * kPadsPerBank)
+                                                        : "Bank " + juce::String::charToString ((juce::juce_wchar) ('A' + b)),
+                                  bank);
+        }
+        menu.addSubMenu ("Clone pad from", clone, clone.getNumItems() > 0);
+    }
     menu.addItem (5, "Clear pad", hasLayers);
     menu.addSeparator();
     bool keygroups = kit.isKeygroupProgram;
@@ -768,6 +791,13 @@ void KaiaEditor::showPadMenu (int pad, juce::Point<int>)
 
     menu.showMenuAsync (juce::PopupMenu::Options(), [this, pad] (int result)
     {
+        if (result >= 100)
+        {
+            processor.clonePad (pad, result - 100);
+            padGrid.refresh();
+            padEditor.refresh();
+            return;
+        }
         switch (result)
         {
             case 6:
@@ -791,18 +821,7 @@ void KaiaEditor::showPadMenu (int pad, juce::Point<int>)
                 if (clipboard != nullptr)
                 {
                     auto copy = *clipboard;
-                    processor.editPad (pad, [copy] (Pad& p)
-                    {
-                        auto note = p.note, lo = p.noteLow, hi = p.noteHigh;
-                        p = copy;
-                        if (! copy.isKeygroup())
-                            p.note = note;
-                        else
-                        {
-                            p.noteLow = lo;
-                            p.noteHigh = hi;
-                        }
-                    });
+                    processor.editPad (pad, [&copy] (Pad& p) { copyPadKeepingNotes (p, copy); });
                 }
                 break;
             case 5: processor.editPad (pad, [] (Pad& p) { auto note = p.note; auto lo = p.noteLow, hi = p.noteHigh; p = Pad(); p.note = note; p.noteLow = lo; p.noteHigh = hi; }); break;

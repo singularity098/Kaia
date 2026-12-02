@@ -1468,6 +1468,35 @@ static void testTriggerMap()
     CHECK (std::abs (freqAt (out, 500) - 200.0) < 3, "program note 37 still plays A01 without a module");
 }
 
+static void testClonePad()
+{
+    SECTION ("Clone pad");
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    addTonePad (kit, samples, 0, 200.0, 0.5);    // A01
+    kit.pads[0].name = "Kick";
+    kit.pads[0].tuneSemis = 3.0f;
+    kit.pads[0].muteGroup = 5;
+    auto targetNote = kit.pads[20].note;
+    copyPadKeepingNotes (kit.pads[20], kit.pads[0]);
+    CHECK (kit.pads[20].note == targetNote, "a cloned pad keeps its own note");
+    CHECK (kit.pads[20].layers.size() == kit.pads[0].layers.size() && kit.pads[20].name == "Kick"
+             && kit.pads[20].tuneSemis == 3.0f && kit.pads[20].muteGroup == 5, "a cloned pad gets layers and settings");
+
+    auto rt = buildRuntime (kit, &samples, nullptr, nullptr, false, PadMask());
+    SamplerEngine engine;
+    engine.prepare (44100.0);
+    engine.setRuntime (std::move (rt));
+    auto out = render (engine, { { 0, targetNote, 127 } }, 0.3, 44100.0);
+    CHECK (std::abs (freqAt (out, 500) - 200.0 * std::pow (2.0, 3.0 / 12.0)) < 4, "the clone plays the source's sample on its own note");
+
+    Pad kgSource, kgTarget;
+    kgSource.noteLow = 40; kgSource.noteHigh = 50;
+    kgTarget.noteLow = 60; kgTarget.noteHigh = 72;
+    copyPadKeepingNotes (kgTarget, kgSource);
+    CHECK (kgTarget.noteLow == 60 && kgTarget.noteHigh == 72, "a cloned keygroup keeps its key range");
+}
+
 static void testDisabledPads()
 {
     SECTION ("Disabled pads");
@@ -2328,6 +2357,7 @@ int main (int argc, char** argv)
     testTriggerMap();
     testPreview();
     testDisabledPads();
+    testClonePad();
     testLoop();
     testLoopFeatures();
     testLibrary();

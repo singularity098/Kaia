@@ -215,6 +215,10 @@ braces on their own line).
   Instance state like the disabled pads: kept across kit loads, saved in `KaiaState` (`<Loop>` with
   `<Pattern index bars hits>` children and `playing`; only a synced loop resumes playing on restore;
   the first version's `bars`/`hits` attributes on `<Loop>` load into pattern 1), not in presets.
+* Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: long press > *Clone another
+  pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
+  `copyPadKeepingNotes` (Kit.h, also used by Copy/Paste): layers and every setting, the target keeps
+  its note (keygroups: key range). Samples are shared through the `SampleMap`, nothing is reloaded.
 * Sample loops are only honoured when the shared setting `playLoops` is on (off by default);
   `buildRuntime (..., playLoops)` drops them otherwise.
 * `KaiaTests` overrides global `operator new` and fails if `process()` allocates — keep it passing.
@@ -414,6 +418,10 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   process-wide object, so switching tabs or layouts returns to it.
   Themes: `ui/theme/KaiaTheme.kt` copies `themes()` (same names, same token formulas); add a theme
   to both.
+* Launcher icon: an adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`: background
+  `kaia_icon_background`, foreground `drawable/ic_launcher_foreground.xml` = the pad K, 52dp of the 108dp
+  canvas so it fits the splash screen's 72dp circle); `values-v31/themes.xml` sets the Android 12+
+  splash screen's colours. A legacy PNG alone was shown on a white circle while the app started.
 * The session (`getStateInformation`) is saved to `files/kaia/session.kaiastate` on pause and
   restored at start on a background thread (like a host). Storage: `MANAGE_EXTERNAL_STORAGE`, so
   the library, Files tab and kits use plain paths (Kaia still never writes outside its folder).

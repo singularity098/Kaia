@@ -54,6 +54,19 @@ int defaultPadNote (int padIndex)
     return -1;
 }
 
+void copyPadKeepingNotes (Pad& target, const Pad& source)
+{
+    auto note = target.note, lo = target.noteLow, hi = target.noteHigh;
+    target = source;
+    if (! source.isKeygroup())
+        target.note = note;
+    else
+    {
+        target.noteLow = lo;
+        target.noteHigh = hi;
+    }
+}
+
 juce::String padName (int padIndex)
 {
     if (padIndex < 0)

@@ -84,6 +84,8 @@ public:
 
     void editPad (int padIndex, const std::function<void (Pad&)>& edit);
     void editKit (const std::function<void (Kit&)>& edit);
+    // Copies pad `source` of this kit onto `target` (layers and settings), keeping the target's note
+    void clonePad (int target, int source);
 
     // Library auditions: played on Main, never added to the kit
     void previewSample (const SampleRef& ref);

@@ -346,7 +346,33 @@ private fun PadMenuHost() {
     val pad = KaiaStore.kit.pads.getOrNull(p) ?: run { PadMenu.pad = -1; return }
     var renaming by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var cloning by remember { mutableStateOf(false) }
     val close = { PadMenu.pad = -1 }
+    val sources = KaiaStore.kit.pads.filter { it.index != p && it.layers.isNotEmpty() }
+    if (cloning) {
+        KDialog(close, "Clone onto ${padLabel(p)}", {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                KText("Copies the pad's samples and settings; ${padLabel(p)} keeps its note.",
+                      color = c.textDim, style = Kaia.type.small, maxLines = 3, modifier = Modifier.padding(bottom = 8.dp))
+                var lastBank = -1
+                for (src in sources) {
+                    val bank = src.index / 16
+                    if (bank != lastBank && !src.isKeygroup) {
+                        lastBank = bank
+                        KText("Bank ${'A' + bank}", color = c.textDim, style = Kaia.type.small,
+                              modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 8.dp))
+                    }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .plainClickable { KaiaStore.clonePad(p, src.index); close() }
+                            .padding(vertical = 10.dp, horizontal = 8.dp)) {
+                        KText(src.label, color = c.accent, modifier = Modifier.width(56.dp))
+                        KText(src.displayName, maxLines = 1)
+                    }
+                }
+            }
+        }) { KButton("Cancel", close) }
+        return
+    }
     if (renaming) { TextPrompt("Rename pad ${pad.label}", pad.name, "Rename", close, { KaiaStore.editPad(p, "name" to it); close() }); return }
     if (adding) {
         FilePickerDialog("Samples for ${pad.label}", false, KaiaStore.filesFolder(), close) { files ->
@@ -371,6 +397,7 @@ private fun PadMenuHost() {
             item("Forget learned notes", KaiaStore.state.triggers.learned.any { it.second == p }) { KaiaStore.triggers { Native.forgetLearned(p) }; close() }
             item(if (pad.mute) "Unmute" else "Mute") { KaiaStore.editPad(p, "mute" to !pad.mute); close() }
             item(if (pad.solo) "Unsolo" else "Solo") { KaiaStore.editPad(p, "solo" to !pad.solo); close() }
+            item("Clone another pad…", sources.isNotEmpty()) { cloning = true }
             item("Clear pad", pad.layers.isNotEmpty()) { KaiaStore.editPad(p, "clear" to true); close() }
         }
     }) { KButton("Close", close) }
