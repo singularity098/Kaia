@@ -67,7 +67,8 @@ fun BankBar(modifier: Modifier = Modifier) {
  * the whole space (and fill it: on a tall screen they are taller than wide).
  * Touches are handled for the whole grid at once: every finger plays its pad on touch-down, at a
  * velocity from where it lands (top = hardest), and dispatch is unbuffered so a hit doesn't wait
- * for the next frame. A long press opens the pad's menu.
+ * for the next frame. Sliding a finger onto other pads plays each pad it enters (and releases the
+ * one it left), at the velocity the finger landed with. A long press opens the pad's menu.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @SuppressLint("ClickableViewAccessibility")
@@ -113,7 +114,9 @@ fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
 
 
 private class TouchTracker {
-    private val pointerPad = HashMap<Int, Int>()
+    /** per pointer: the pad it plays (-1 = none), its velocity and its last position */
+    private class Finger(var pad: Int, val velocity: Int, var x: Float, var y: Float)
+    private val fingers = HashMap<Int, Finger>()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var longPress: Runnable? = null
     private var downX = 0f
@@ -133,15 +136,38 @@ private class TouchTracker {
             val yInPad = (y - rowFromTop * cellH) / cellH
             return index to yInPad
         }
+        // a finger sliding onto another pad releases the old one and plays the new one, at the
+        // velocity it landed with (where it enters a pad says nothing about how hard it is)
+        fun slide(f: Finger, x: Float, y: Float) {
+            // walk the path since the last event in small steps, so a fast swipe doesn't skip pads
+            val dx = x - f.x
+            val dy = y - f.y
+            val steps = (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) / (minOf(cellW, cellH) / 4f)).toInt().coerceIn(1, 64)
+            for (s in 1..steps) {
+                val t = s.toFloat() / steps
+                val pad = padAt(f.x + dx * t, f.y + dy * t)?.first ?: -1
+                if (pad != f.pad) {
+                    if (f.pad >= 0) Native.padUp(f.pad)
+                    if (pad >= 0) Native.padDown(pad, f.velocity)
+                    f.pad = pad
+                    cancelLongPress()
+                }
+            }
+            f.x = x; f.y = y
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 onDown()
                 val i = e.actionIndex
-                val hit = padAt(e.getX(i), e.getY(i)) ?: return
-                val (pad, y) = hit
-                val velocity = if (fixedVelocity) 127 else (40f + (1f - y.coerceIn(0f, 1f)) * 87f).roundToInt().coerceIn(1, 127)
+                val x = e.getX(i)
+                val y = e.getY(i)
+                val hit = padAt(x, y)
+                val yInPad = hit?.second ?: 0.5f
+                val velocity = if (fixedVelocity) 127 else (40f + (1f - yInPad.coerceIn(0f, 1f)) * 87f).roundToInt().coerceIn(1, 127)
+                fingers[e.getPointerId(i)] = Finger(hit?.first ?: -1, velocity, x, y)
+                if (hit == null) return
+                val pad = hit.first
                 Native.padDown(pad, velocity)
-                pointerPad[e.getPointerId(i)] = pad
                 KaiaStore.selectPad(pad)
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                     downX = e.x; downY = e.y
@@ -151,15 +177,20 @@ private class TouchTracker {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (longPress != null && (kotlin.math.abs(e.x - downX) > 24 || kotlin.math.abs(e.y - downY) > 24)) cancelLongPress()
+                for (i in 0 until e.pointerCount) {
+                    val f = fingers[e.getPointerId(i)] ?: continue
+                    for (h in 0 until e.historySize) slide(f, e.getHistoricalX(i, h), e.getHistoricalY(i, h))
+                    slide(f, e.getX(i), e.getY(i))
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = e.getPointerId(e.actionIndex)
-                pointerPad.remove(id)?.let { Native.padUp(it) }
+                fingers.remove(id)?.let { if (it.pad >= 0) Native.padUp(it.pad) }
                 if (e.actionMasked == MotionEvent.ACTION_UP) cancelLongPress()
             }
             MotionEvent.ACTION_CANCEL -> {
-                for (pad in pointerPad.values) Native.padUp(pad)
-                pointerPad.clear()
+                for (f in fingers.values) if (f.pad >= 0) Native.padUp(f.pad)
+                fingers.clear()
                 cancelLongPress()
             }
         }

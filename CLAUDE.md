@@ -394,7 +394,9 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   values come from `Native.poll` (int/float arrays) in one `withFrameNanos` loop and are only read in
   draw phases (pad flashes, playhead) so playing never recomposes. Pads: one `pointerInteropFilter`
   for the grid, `requestUnbufferedDispatch` on touch-down (no waiting for the next frame), velocity
-  from the touch's height. Layout: wide (>= 600dp and landscape) = desktop layout; else bottom nav.
+  from the touch's height; a finger sliding onto another pad releases the old one and plays the new
+  one at its landing velocity (`TouchTracker.slide` walks the path, history included, so fast swipes
+  don't skip pads; the selection stays on the landing pad). Layout: wide (>= 600dp and landscape) = desktop layout; else bottom nav.
   Themes: `ui/theme/KaiaTheme.kt` copies `themes()` (same names, same token formulas); add a theme
   to both.
 * The session (`getStateInformation`) is saved to `files/kaia/session.kaiastate` on pause and

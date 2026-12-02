@@ -70,7 +70,8 @@ sources), with a native Jetpack Compose interface:
   Library, Programs or Settings on the right. Phones: one screen at a time with Pads, Pad (editor),
   Loop, Library and Files at the bottom; tap the kit name for Programs, the gear for Settings.
 * Pads play on touch-down at a velocity from where you hit them (top = hardest; or always 127),
-  several fingers at once. A long press opens the pad's menu (samples, rename, MIDI Learn, mute,
+  several fingers at once. Slide a finger across the pads to play each pad it passes over (at the
+  velocity it landed with). A long press opens the pad's menu (samples, rename, MIDI Learn, mute,
   solo, clear).
 * **MIDI**: every MIDI device Android sees is connected automatically (USB, e.g. an e-drum module
   through an OTG adapter; Bluetooth MIDI once Android has connected it); switch devices off in Settings. The
