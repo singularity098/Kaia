@@ -146,7 +146,7 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   bottom; pick another bank with the bank buttons). Click a step to light it (a hit), click it again
   to clear it, drag across steps to paint or erase several; right-click (or shift-click) a step for
   an accent. Click a row's name to hear and select the pad; right-click it to clear the row.
-  Faint lines mark the beats, stronger ones the bars.
+  The beats are set apart by a small gap with a faint line in it, the bars by a stronger line.
   **Velocity**: the lane under the grid shows the velocities of the selected pad's hits; click or
   drag in it to set them (dragging across steps draws a ramp).
   *Time* sets the time signature, *Grid* the step length (1/4, 1/8, 1/16, 1/32 and their triplets),

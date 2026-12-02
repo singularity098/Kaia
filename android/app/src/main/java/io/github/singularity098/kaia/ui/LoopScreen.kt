@@ -241,7 +241,11 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
     val measurer = rememberTextMeasurer(64)
     val steps = loop.numSteps
     var gridWidthPx by remember { mutableStateOf(0) }
-    val cellW = maxOf(with(density) { (if (compact) 30.dp else 26.dp).toPx() }, if (steps > 0) gridWidthPx / steps.toFloat() else 0f)
+    val beatGap = with(density) { 6.dp.toPx() }
+    val gapSteps = stepsPerGap(loop)
+    val gapsPx = (maxOf(steps, 1) - 1) / gapSteps * beatGap
+    val cellW = maxOf(with(density) { (if (compact) 30.dp else 26.dp).toPx() }, if (steps > 0) (gridWidthPx - gapsPx) / steps.toFloat() else 0f)
+    val geo = StepGeometry(cellW, beatGap, gapSteps)
     val gap = with(density) { 3.dp.toPx() }
     val labelW = if (compact) 84.dp else 112.dp
     val headerH = with(density) { 18.dp.toPx() }
@@ -253,7 +257,7 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
     val currentSteps = androidx.compose.runtime.rememberUpdatedState(steps)
 
     Column(modifier) {
-        BarNavigator(loop, scroll, cellW, gridWidthPx, labelW)
+        BarNavigator(loop, scroll, geo, gridWidthPx, labelW)
         Spacer(Modifier.height(4.dp))
         Row(Modifier.weight(1f)) {
             // Row labels
@@ -284,15 +288,15 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
             }
             Spacer(Modifier.width(4.dp))
             Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { gridWidthPx = it.width }.horizontalScroll(scroll)) {
-                val widthDp = with(density) { (steps * cellW).toDp() }
+                val widthDp = with(density) { geo.width(steps).toDp() }
                 Canvas(
                     Modifier.width(widthDp).fillMaxHeight()
-                        .pointerInput(bank, cellW) {
+                        .pointerInput(bank, geo) {
                             val rowH = { (size.height - headerH) / 16f }
                             fun cell(o: Offset): Pair<Int, Int>? {
                                 if (o.y < headerH) return null
                                 val row = ((o.y - headerH) / rowH()).toInt()
-                                val step = (o.x / cellW).toInt()
+                                val step = geo.stepAt(o.x)
                                 return if (row in 0..15 && step in 0 until currentSteps.value) row to step else null
                             }
                             awaitEachGesture {
@@ -337,14 +341,14 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
                         val bar = s / stepsPerBar + 1
                         val beat = (s % stepsPerBar) / perBeat + 1
                         val text = if (beat == 1) "$bar" else "$bar.$beat"
-                        drawText(measurer, text, Offset(s * cellW + 2f, 0f),
+                        drawText(measurer, text, Offset(geo.x(s) + 2f, 0f),
                                  style = androidx.compose.ui.text.TextStyle(color = if (beat == 1) c.text else c.textDim, fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)))
                     }
                     for (row in 0 until 16) {
                         val pad = pads[row]
                         val y = headerH + row * rowH
                         for (s in 0 until steps) {
-                            val x = s * cellW
+                            val x = geo.x(s)
                             val v = loop.cellVelocity(pad, s)
                             val beatShade = (s / perBeat) % 2 == 1
                             val base = if (row == selectedRow) c.outline else if (beatShade) c.padLoaded else c.panelRaised
@@ -360,13 +364,13 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
                             }
                         }
                     }
-                    drawBeatLines(loop, steps, cellW, headerH, c.textDim)
+                    drawBeatLines(loop, steps, geo, headerH, c.textDim)
                     // playhead (draw phase only)
                     val pos = live.loopPosition
                     if (live.loopPlaying && live.playingPattern == loop.current && pos >= 0f) {
-                        val x = pos / loop.gridTicks * cellW
-                        drawRect(c.text.copy(alpha = 0.10f), Offset(x - x % cellW, headerH), Size(cellW, size.height - headerH))
-                        drawRect(c.accent, Offset(x - x % cellW, headerH - 4f), Size(cellW - gap, 3f))
+                        val x = geo.x((pos / loop.gridTicks).toInt().coerceIn(0, maxOf(0, steps - 1)))
+                        drawRect(c.text.copy(alpha = 0.10f), Offset(x, headerH), Size(cellW, size.height - headerH))
+                        drawRect(c.accent, Offset(x + gap / 2, headerH - 4f), Size(cellW - gap, 3f))
                     }
                 }
             }
@@ -379,15 +383,15 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
             }
             Spacer(Modifier.width(4.dp))
             Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(scroll)) {
-                val widthDp = with(density) { (steps * cellW).toDp() }
+                val widthDp = with(density) { geo.width(steps).toDp() }
                 val pad = state.selectedPad
                 Canvas(
                     Modifier.width(widthDp).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(c.panel)
-                        .pointerInput(pad, cellW) {
+                        .pointerInput(pad, geo) {
                             awaitEachGesture {
                                 var ch = awaitFirstDown()
                                 while (true) {
-                                    val step = (ch.position.x / cellW).toInt()
+                                    val step = geo.stepAt(ch.position.x)
                                     if (step in 0 until currentSteps.value && KaiaStore.loop.cellVelocity(pad, step) > 0) {
                                         val v = (127 * (1f - ch.position.y / size.height)).roundToInt().coerceIn(1, 127)
                                         if (v != KaiaStore.loop.cellVelocity(pad, step)) KaiaStore.setLoopCellVelocity(pad, step, v)
@@ -399,12 +403,12 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
                             }
                         },
                 ) {
-                    drawBeatLines(loop, steps, cellW, 0f, c.textDim)
+                    drawBeatLines(loop, steps, geo, 0f, c.textDim)
                     for (s in 0 until steps) {
                         val v = loop.cellVelocity(pad, s)
                         if (v <= 0) continue
                         val h = (size.height - 4f) * v / 127f
-                        drawRect(c.ink(size.width, size.height), Offset(s * cellW + gap / 2, size.height - h), Size(cellW - gap, h))
+                        drawRect(c.ink(size.width, size.height), Offset(geo.x(s) + gap / 2, size.height - h), Size(cellW - gap, h))
                     }
                 }
             }
@@ -412,16 +416,54 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
     }
 }
 
-/** Thin faint lines between the beats (a beat can fall inside a step with triplet grids), stronger ones between bars. */
+/** Steps from one beat line on a step boundary to the next (more than a beat with triplet grids). */
+private fun stepsPerGap(loop: LoopInfo): Int {
+    val beatTicks = 48 * 4 / loop.denominator.coerceAtLeast(1)
+    var a = loop.gridTicks.coerceAtLeast(1)
+    var b = beatTicks
+    while (b != 0) { val t = a % b; a = b; b = t }
+    return (beatTicks / a).coerceAtLeast(1)
+}
+
+/**
+ * Where the steps lie: cells of [cellW], with an extra [gap] where a beat starts (after every
+ * [gapSteps] cells) so the beats stand apart.
+ */
+@androidx.compose.runtime.Immutable
+private data class StepGeometry(val cellW: Float, val gap: Float, val gapSteps: Int) {
+    fun x(step: Int): Float = step * cellW + (step / gapSteps) * gap
+    fun width(steps: Int): Float = if (steps > 0) x(steps - 1) + cellW else 0f
+
+    /** The step under [px] (a gap belongs half to each neighbour). */
+    fun stepAt(px: Float): Int {
+        if (cellW <= 0f) return 0
+        val p = px.coerceAtLeast(0f)
+        val period = gapSteps * cellW + gap
+        val group = (p / period).toInt()
+        val within = p - group * period
+        val inGroup = if (within >= gapSteps * cellW + gap / 2) gapSteps else minOf(gapSteps - 1, (within / cellW).toInt())
+        return group * gapSteps + inGroup
+    }
+
+    /** Where a tick lies: in the middle of the gap on a beat boundary, else inside its step. */
+    fun tickX(tick: Int, gridTicks: Int): Float {
+        val step = tick / gridTicks
+        val rest = tick % gridTicks
+        if (rest == 0 && step > 0 && step % gapSteps == 0) return x(step) - gap / 2
+        return x(step) + rest.toFloat() / gridTicks * cellW
+    }
+}
+
+/** Thin faint lines in the gaps between the beats (a beat can fall inside a step with triplet grids), stronger ones between bars. */
 private fun DrawScope.drawBeatLines(
-    loop: LoopInfo, steps: Int, cellW: Float, top: Float, color: Color,
+    loop: LoopInfo, steps: Int, geo: StepGeometry, top: Float, color: Color,
 ) {
     val beatTicks = 48 * 4 / loop.denominator.coerceAtLeast(1)
     val end = steps * loop.gridTicks
     val h = size.height - top
     var tick = beatTicks
     while (tick < end) {
-        val x = tick.toFloat() / loop.gridTicks * cellW
+        val x = geo.tickX(tick, loop.gridTicks.coerceAtLeast(1))
         if (tick % loop.ticksPerBar == 0) drawRect(color.copy(alpha = 0.7f), Offset(x - 1f, top), Size(2f, h))
         else drawRect(color.copy(alpha = 0.3f), Offset(x - 0.5f, top), Size(1f, h))
         tick += beatTicks
@@ -433,7 +475,7 @@ private fun DrawScope.drawBeatLines(
  * strip with every bar of the pattern, its hits and the part on screen; tap or drag it to jump there.
  */
 @Composable
-private fun BarNavigator(loop: LoopInfo, scroll: ScrollState, cellW: Float, viewportPx: Int, labelW: Dp) {
+private fun BarNavigator(loop: LoopInfo, scroll: ScrollState, geo: StepGeometry, viewportPx: Int, labelW: Dp) {
     val c = Kaia.colors
     val scope = rememberCoroutineScope()
     val measurer = rememberTextMeasurer(16)
@@ -441,23 +483,23 @@ private fun BarNavigator(loop: LoopInfo, scroll: ScrollState, cellW: Float, view
     val steps = loop.numSteps
     val perBeat = loop.stepsPerBeat.coerceAtLeast(1)
     val stepsPerBar = (loop.ticksPerBar / loop.gridTicks).coerceAtLeast(1)
-    val contentPx = steps * cellW
+    val contentPx = geo.width(steps)
     val canScroll = scroll.maxValue > 0
 
     fun page(direction: Int) {
-        if (cellW <= 0f) return
-        val visible = (viewportPx / cellW).toInt().coerceAtLeast(1)
+        if (geo.cellW <= 0f) return
+        val visible = geo.stepAt(viewportPx.toFloat()).coerceAtLeast(1)
         val pageSteps = when {
             visible >= stepsPerBar -> visible / stepsPerBar * stepsPerBar
             visible >= perBeat -> visible / perBeat * perBeat
             else -> visible
         }
-        val first = (scroll.value / cellW).roundToInt()
+        val first = geo.stepAt(scroll.value.toFloat())
         val unit = if (pageSteps % stepsPerBar == 0) stepsPerBar else if (pageSteps % perBeat == 0) perBeat else 1
         // land on a bar (or beat) line: the first one past (or before) the current page
         val target = if (direction > 0) (first / unit) * unit + pageSteps
                      else ((first + unit - 1) / unit) * unit - pageSteps
-        scope.launch { scroll.animateScrollTo((target.coerceAtLeast(0) * cellW).roundToInt()) }
+        scope.launch { scroll.animateScrollTo(geo.x(target.coerceAtLeast(0)).roundToInt()) }
     }
 
     Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {

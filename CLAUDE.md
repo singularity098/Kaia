@@ -68,7 +68,8 @@ Source/
                             uiFont(), pad tint; see "Themes"), PadGrid (MPC layout,
                             pad 1 bottom-left, library drop target), PadEditor, ProgramBrowser, LibraryBrowser (TreeView,
                             audition, drag to pads; TileView: pack covers in 2-4 columns),
-                            LoopEditor (Loop tab: step grid of the shown bank + velocity lane of the selected
+                            LoopEditor (Loop tab: step grid of the shown bank, a gap between beats (`Grid::stepX`/`stepAt`;
+                            Android: `StepGeometry`) + velocity lane of the selected
                             pad, pattern buttons, templates, swing, "Drag MIDI" (external file drag + menu)),
                             FileBrowser (Files tab: plain folder tree over setting `filesFolder`,
                             filter over a background walk), SearchBox (text field + clear "x"),

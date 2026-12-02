@@ -1,6 +1,8 @@
 #include "LoopEditor.h"
 #include "../Model/LoopTemplates.h"
 
+#include <numeric>
+
 namespace kaia
 {
 
@@ -10,6 +12,14 @@ namespace
     constexpr int kHeaderWidth = 128;
     constexpr int kLaneGap = 6;
     constexpr int kMinCellWidth = 14, kMaxCellWidth = 44;
+    constexpr int kBeatGap = 6;   // extra space between beats, so they stand apart
+
+    // Steps from one beat line on a step boundary to the next (more than a beat with triplet grids)
+    int stepsPerGap (const Loop& loop)
+    {
+        auto stepTicks = juce::jmax (1, loop.stepTicks()), beatTicks = kLoopPpq * 4 / loop.denominator;
+        return juce::jmax (1, beatTicks / std::gcd (stepTicks, beatTicks));
+    }
 
     // Vertical layout shared by the grid and the row headers: ruler, 16 rows, velocity lane
     struct GridLayout
@@ -61,7 +71,29 @@ public:
     explicit Grid (LoopEditor& o) : owner (o) {}
 
     int cellWidth = 24;
+    int gapSteps = 4;   // a gap of kBeatGap after every gapSteps cells (where a beat starts)
     int playStep = -1;
+
+    int stepX (int step) const noexcept     { return step * cellWidth + (step / gapSteps) * kBeatGap; }
+    int gridWidth (int steps) const noexcept { return steps > 0 ? stepX (steps - 1) + cellWidth : 0; }
+
+    // The step under x (a gap belongs half to each neighbour)
+    int stepAt (int x) const noexcept
+    {
+        auto period = gapSteps * cellWidth + kBeatGap;
+        auto group = juce::jmax (0, x) / period, within = juce::jmax (0, x) - group * period;
+        auto inGroup = within >= gapSteps * cellWidth + kBeatGap / 2 ? gapSteps : juce::jmin (gapSteps - 1, within / juce::jmax (1, cellWidth));
+        return group * gapSteps + inGroup;
+    }
+
+    // Where a tick lies: in the middle of the gap on a beat boundary, else inside its step
+    float tickX (int tick, int stepTicks) const noexcept
+    {
+        auto step = tick / stepTicks, rest = tick % stepTicks;
+        if (rest == 0 && step > 0 && step % gapSteps == 0)
+            return (float) stepX (step) - (float) kBeatGap * 0.5f;
+        return (float) stepX (step) + (float) rest / (float) stepTicks * (float) cellWidth;
+    }
 
     GridLayout layout() const               { return GridLayout (getHeight()); }
 
@@ -69,10 +101,10 @@ public:
     {
         auto l = layout();
         auto y0 = l.rowTop (row), y1 = l.rowTop (row + 1);
-        return { step * cellWidth, y0, cellWidth, y1 - y0 };
+        return { stepX (step), y0, cellWidth, y1 - y0 };
     }
 
-    juce::Rectangle<int> columnBounds (int step) const   { return { step * cellWidth, 0, cellWidth, getHeight() }; }
+    juce::Rectangle<int> columnBounds (int step) const   { return { stepX (step), 0, cellWidth, getHeight() }; }
 
     bool cellAt (juce::Point<int> p, int& row, int& step) const
     {
@@ -80,7 +112,7 @@ public:
         if (p.y < kRulerHeight || p.y >= l.rowsBottom || p.x < 0)
             return false;
         row = l.rowAt (p.y);
-        step = p.x / juce::jmax (1, cellWidth);
+        step = stepAt (p.x);
         return step < owner.processor.getLoop().numSteps();
     }
 
@@ -92,13 +124,13 @@ public:
         const auto steps = loop.numSteps(), stepTicks = loop.stepTicks();
         const auto barTicks = loop.ticksPerBar(), beatTicks = kLoopPpq * 4 / loop.denominator;
         auto clip = g.getClipBounds();
-        auto firstStep = juce::jmax (0, clip.getX() / cellWidth), endStep = juce::jmin (steps - 1, clip.getRight() / cellWidth);
+        auto firstStep = juce::jlimit (0, juce::jmax (0, steps - 1), stepAt (clip.getX())), endStep = juce::jmin (steps - 1, stepAt (clip.getRight()));
 
         // Ruler: bar numbers, and beats where there is room
         for (int s = firstStep; s <= endStep; ++s)
         {
             auto tick = s * stepTicks;
-            auto area = juce::Rectangle<int> (s * cellWidth + 3, 0, 60, kRulerHeight);
+            auto area = juce::Rectangle<int> (stepX (s) + 3, 0, 60, kRulerHeight);
             if (tick % barTicks == 0)
             {
                 g.setColour (Colours::text);
@@ -172,14 +204,14 @@ public:
 
         paintLane (g, l, firstStep, endStep);
 
-        // Beat lines: thin and faint, between the cells (a beat can fall inside a step with triplet grids)
+        // Beat lines: thin and faint, in the gaps between beats (a beat can fall inside a step with triplet grids)
         g.setColour (Colours::textDim.withAlpha (0.3f));
         for (auto beat = (firstStep * stepTicks) / beatTicks; beat * beatTicks <= (endStep + 1) * stepTicks; ++beat)
         {
             auto tick = beat * beatTicks;
             if (tick % barTicks == 0)
                 continue;
-            auto x = (float) tick / (float) stepTicks * (float) cellWidth;
+            auto x = tickX (tick, stepTicks);
             g.fillRect (juce::Rectangle<float> (x - 0.5f, (float) kRulerHeight, 1.0f, (float) (getHeight() - kRulerHeight)));
         }
 
@@ -187,7 +219,7 @@ public:
         g.setColour (Colours::outline.brighter (0.4f));
         for (int s = firstStep; s <= endStep + 1; ++s)
             if ((s * stepTicks) % barTicks == 0 && s > 0)
-                g.fillRect (s * cellWidth - 1, kRulerHeight, 2, getHeight() - kRulerHeight);
+                g.fillRect (juce::Rectangle<float> (tickX (s * stepTicks, stepTicks) - 1.0f, (float) kRulerHeight, 2.0f, (float) (getHeight() - kRulerHeight)));
     }
 
     // Velocities of the selected pad's hits, as bars
@@ -196,13 +228,13 @@ public:
         auto& loop = owner.processor.getLoop();
         auto pad = owner.processor.selectedPad;
         const auto stepTicks = loop.stepTicks(), beatTicks = kLoopPpq * 4 / loop.denominator;
-        auto lane = l.lane (firstStep * cellWidth, (endStep - firstStep + 1) * cellWidth).toFloat();
+        auto lane = l.lane (stepX (firstStep), stepX (endStep) + cellWidth - stepX (firstStep)).toFloat();
 
         g.setColour (Colours::panelRaised);
         g.fillRect (lane);
         for (int s = firstStep; s <= endStep; ++s)
         {
-            auto column = juce::Rectangle<float> ((float) (s * cellWidth), lane.getY(), (float) cellWidth, lane.getHeight());
+            auto column = juce::Rectangle<float> ((float) stepX (s), lane.getY(), (float) cellWidth, lane.getHeight());
             if (((s * stepTicks / beatTicks) % 2) == 0)
             {
                 g.setColour (Colours::text.withAlpha (0.025f));
@@ -305,7 +337,7 @@ private:
     {
         auto& loop = owner.processor.getLoop();
         auto l = layout();
-        auto step = juce::jlimit (0, loop.numSteps() - 1, p.x / juce::jmax (1, cellWidth));
+        auto step = juce::jlimit (0, loop.numSteps() - 1, stepAt (p.x));
         auto inner = l.lane (0, getWidth()).reduced (0, 2);
         auto velocity = juce::jlimit (1, 127, juce::roundToInt (127.0f * (float) (inner.getBottom() - p.y) / (float) juce::jmax (1, inner.getHeight())));
         auto pad = owner.processor.selectedPad;
@@ -568,7 +600,7 @@ void LoopEditor::Grid::apply (int row, int step)
     auto velocity = paintVelocity;
     owner.processor.editLoop ([=] (Loop& l) { l.setCell (pad, step, velocity); });
     repaint (cellBounds (row, step));
-    repaint (layout().lane (step * cellWidth, cellWidth));
+    repaint (layout().lane (stepX (step), cellWidth));
     owner.headers->repaint();
     owner.patternBar->repaint();
 }
@@ -859,10 +891,13 @@ void LoopEditor::updateGridSize()
     auto& loop = processor.getLoop();
     auto steps = juce::jmax (1, loop.numSteps());
     auto available = juce::jmax (1, viewport.getWidth());
-    auto cell = juce::jlimit (kMinCellWidth, kMaxCellWidth, available / steps);
-    auto width = cell * steps;
-    auto height = viewport.getHeight() - (width > available ? viewport.getScrollBarThickness() : 0);
+    auto gapSteps = stepsPerGap (loop);
+    auto gaps = (steps - 1) / gapSteps;
+    auto cell = juce::jlimit (kMinCellWidth, kMaxCellWidth, (available - gaps * kBeatGap) / steps);
     grid->cellWidth = cell;
+    grid->gapSteps = gapSteps;
+    auto width = grid->gridWidth (steps);
+    auto height = viewport.getHeight() - (width > available ? viewport.getScrollBarThickness() : 0);
     grid->setSize (width, juce::jmax (kRulerHeight + kPadsPerBank + 40, height));
     // The headers line up with the grid's rows (the scroll bar takes some height when it shows)
     auto hb = headers->getBounds();
