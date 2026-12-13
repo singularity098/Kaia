@@ -70,6 +70,14 @@ namespace Presets
     bool isPresetFile (const juce::File& file);
 }
 
+// Programs, expansions and folders opened lately (the desktop's Open menu, Android's Files tab),
+// newest first, kept in the shared settings (`recent`, one path per line, at most 12).
+namespace Recents
+{
+    juce::StringArray list (juce::PropertiesFile& settings);
+    void add (juce::PropertiesFile& settings, const juce::File& f);
+}
+
 // Programs and samples starred in the library, one key per line in favourites.txt. Keys are made
 // by the library browser (kind, pack file and path inside the pack); this only stores them.
 namespace Favourites

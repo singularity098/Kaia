@@ -162,6 +162,14 @@ object KaiaStore {
         refreshPad(target)
     }
 
+    /** Copy pad / Paste pad: the copy outlives kit loads; a pad pasted into another kit loads its samples first. */
+    fun copyPad(pad: Int) = Native.copyPad(pad)
+    fun hasCopiedPad() = Native.hasCopiedPad()
+    fun pastePad(target: Int) {
+        Native.pastePad(target)
+        refreshPad(target)
+    }
+
     fun editLayer(pad: Int, layer: Int, vararg patch: Pair<String, Any?>) {
         Native.editLayer(pad, layer, Json.patch(*patch))
         refreshPad(pad)
@@ -184,6 +192,15 @@ object KaiaStore {
 
     // --- Programs, packs, presets ---
     fun openPack(path: String, select: String = "") = Native.openPack(path, select)
+
+    /** Opens a program, expansion or folder picked in the Files tab, and remembers it under Recent. */
+    fun openFile(path: String) {
+        Native.addRecent(path)
+        Native.openPack(path, "")
+    }
+
+    /** Recently opened programs, expansions and folders, newest first (shared with the desktop's Open > Recent). */
+    fun recents(): List<String> = Native.recents().lines().filter { it.isNotEmpty() }
     fun loadProgramAt(index: Int) = Native.loadProgramAt(index)
     fun stepProgram(delta: Int) = Native.stepProgram(delta)
     fun loadPreset(path: String) = Native.loadPreset(path)

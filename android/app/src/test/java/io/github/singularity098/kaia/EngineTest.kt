@@ -104,6 +104,32 @@ class EngineTest {
         }
     }
 
+    @Test fun padPastesIntoAnotherKit() {
+        assertTrue(KaiaStore.kit.pads[0].hasSample)
+        KaiaStore.copyPad(0)
+        assertTrue(KaiaStore.hasCopiedPad())
+        KaiaStore.newEmptyKit()
+        assertEquals(0, KaiaStore.kit.samples)
+        val note = KaiaStore.kit.pads[5].note
+        // The new kit doesn't have the copied pad's samples: they are loaded first
+        KaiaStore.pastePad(5)
+        NativeTest.pumpUntil { Json.obj(Native.kitJson()).optInt("samples") > 0 }
+        KaiaStore.refreshAll()
+        val pad = KaiaStore.kit.pads[5]
+        assertTrue(pad.hasSample)
+        assertEquals("the target keeps its note", note, pad.note)
+        Native.startAudio()
+        peak(512)
+        Native.padDown(5, 127)
+        assertTrue("the pasted pad sounds", peak(4096) > 0.01f)
+    }
+
+    @Test fun recentFiles() {
+        val pack = TestSupport.demoPack()
+        KaiaStore.openFile(pack.absolutePath)
+        assertEquals(pack.absolutePath, KaiaStore.recents().first())
+    }
+
     @Test fun stateSavesAndRestores() {
         KaiaStore.editPad(4, "tune" to 3.0f)
         val saved = Native.saveState()

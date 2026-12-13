@@ -398,6 +398,8 @@ private fun PadMenuHost() {
             item("Forget learned notes", KaiaStore.state.triggers.learned.any { it.second == p }) { KaiaStore.triggers { Native.forgetLearned(p) }; close() }
             item(if (pad.mute) "Unmute" else "Mute") { KaiaStore.editPad(p, "mute" to !pad.mute); close() }
             item(if (pad.solo) "Unsolo" else "Solo") { KaiaStore.editPad(p, "solo" to !pad.solo); close() }
+            item("Copy pad", pad.layers.isNotEmpty()) { KaiaStore.copyPad(p); close() }
+            item("Paste pad", KaiaStore.hasCopiedPad()) { KaiaStore.pastePad(p); close() }
             item("Clone another pad…", sources.isNotEmpty()) { cloning = true }
             item("Clear pad", pad.layers.isNotEmpty()) { KaiaStore.editPad(p, "clear" to true); close() }
         }

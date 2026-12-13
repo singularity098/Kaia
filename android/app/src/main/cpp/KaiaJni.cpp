@@ -412,6 +412,10 @@ KAIA_JNI (void, clonePad) (JNIEnv*, jclass, jint target, jint source)
     proc().clonePad (target, source);
 }
 
+KAIA_JNI (void, copyPad) (JNIEnv*, jclass, jint pad)          { proc().copyPad (pad); }
+KAIA_JNI (void, pastePad) (JNIEnv*, jclass, jint pad)         { proc().pastePad (pad); }
+KAIA_JNI (jboolean, hasCopiedPad) (JNIEnv*, jclass)           { return proc().hasCopiedPad(); }
+
 KAIA_JNI (void, editLayer) (JNIEnv* env, jclass, jint padIndex, jint layer, jstring patch)
 {
     auto v = parse (env, patch);
@@ -438,6 +442,17 @@ KAIA_JNI (void, openPack) (JNIEnv* env, jclass, jstring path, jstring select)
 {
     auto sel = str (env, select);
     proc().openPack (juce::File (str (env, path)), sel.isNotEmpty() ? ProgramLocation::fromString (sel) : ProgramLocation {});
+}
+
+// Recently opened programs, expansions and folders (shared with the desktop's Open > Recent)
+KAIA_JNI (jstring, recents) (JNIEnv* env, jclass)
+{
+    return env->NewStringUTF (Recents::list (session->settings->get()).joinIntoString ("\n").toRawUTF8());
+}
+
+KAIA_JNI (void, addRecent) (JNIEnv* env, jclass, jstring path)
+{
+    Recents::add (session->settings->get(), juce::File (str (env, path)));
 }
 
 KAIA_JNI (void, loadProgramAt) (JNIEnv*, jclass, jint index)              { proc().loadProgramAt (index); }

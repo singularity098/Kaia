@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
@@ -48,6 +51,7 @@ fun ProgramsScreen(modifier: Modifier = Modifier) {
     var savingPreset by remember { mutableStateOf(false) }
     var relinking by remember { mutableStateOf(false) }
     var confirmNew by remember { mutableStateOf(false) }
+    var showRecents by remember { mutableStateOf(false) }
     var presetError by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(state.currentProgram) { if (state.currentProgram >= 0) listState.animateScrollToItem(maxOf(0, state.currentProgram - 3)) }
@@ -70,6 +74,7 @@ fun ProgramsScreen(modifier: Modifier = Modifier) {
         if (state.pack.description.isNotEmpty()) KText(state.pack.description, Modifier.padding(top = 8.dp), style = Kaia.type.small, color = c.textDim, maxLines = 4)
         Spacer(Modifier.height(10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KButton("Recent…", { showRecents = true }, compact = true)
             KButton("Save as preset…", { presetError = ""; savingPreset = true }, compact = true)
             KButton("Relink missing…", { relinking = true }, compact = true, enabled = kit.missing > 0)
             KButton("New empty kit", { confirmNew = true }, compact = true)
@@ -122,6 +127,28 @@ fun ProgramsScreen(modifier: Modifier = Modifier) {
         relinking = false
         picked.firstOrNull()?.let { KaiaStore.relink(it.absolutePath) }
     }
+    if (showRecents) RecentDialog { showRecents = false }
     if (confirmNew) ConfirmDialog("New empty kit", "Start an empty kit? The current one is replaced (save it as a preset first to keep it).", "New kit",
                                   { confirmNew = false }) { confirmNew = false; KaiaStore.newEmptyKit() }
+}
+
+/** Programs, expansions and folders opened lately (from the Files tab here, or the desktop's Open menu). */
+@Composable
+private fun RecentDialog(close: () -> Unit) {
+    val c = Kaia.colors
+    val recents = remember { KaiaStore.recents().map { java.io.File(it) } }
+    KDialog(close, "Recent", {
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            if (recents.isEmpty()) KText("Programs, expansions and folders you open from the Files tab are listed here.", color = c.textDim, maxLines = 3)
+            for (f in recents) {
+                val exists = remember(f) { f.exists() }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                        .plainClickable { if (exists) { KaiaStore.openFile(f.absolutePath); close() } }
+                        .padding(vertical = 8.dp, horizontal = 8.dp)) {
+                    KText(f.name, color = if (exists) c.text else c.textDim, maxLines = 1)
+                    KText(f.parent.orEmpty() + if (exists) "" else " (not found)", style = Kaia.type.small, color = c.textDim, maxLines = 1)
+                }
+            }
+        }
+    }) { KButton("Close", close) }
 }

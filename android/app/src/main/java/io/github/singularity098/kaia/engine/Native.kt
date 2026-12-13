@@ -69,6 +69,11 @@ object Native {
     @JvmStatic external fun editPad(pad: Int, patch: String)
     /** Copies pad `source` (layers and settings) onto `target`, keeping the target's note. */
     @JvmStatic external fun clonePad(target: Int, source: Int)
+    @JvmStatic external fun copyPad(pad: Int)
+    @JvmStatic external fun pastePad(pad: Int)
+    @JvmStatic external fun hasCopiedPad(): Boolean
+    @JvmStatic external fun recents(): String
+    @JvmStatic external fun addRecent(path: String)
     @JvmStatic external fun editLayer(pad: Int, layer: Int, patch: String)
     @JvmStatic external fun editKit(patch: String)
     @JvmStatic external fun enableAllPads()

@@ -2360,6 +2360,21 @@ static void testLibrary()
 
 static void testUserFiles()
 {
+    SECTION ("Recent files");
+    {
+        juce::PropertiesFile::Options o;
+        juce::PropertiesFile props (workDir.getChildFile ("recent-test.xml"), o);
+        CHECK (Recents::list (props).isEmpty(), "no recents at first");
+        for (int i = 0; i < 14; ++i)
+            Recents::add (props, workDir.getChildFile ("kit" + juce::String (i) + ".xpm"));
+        auto list = Recents::list (props);
+        CHECK (list.size() == 12, "at most 12 recents (" << list.size() << ")");
+        CHECK (list[0].endsWith ("kit13.xpm") && list[11].endsWith ("kit2.xpm"), "newest first, oldest dropped");
+        Recents::add (props, workDir.getChildFile ("kit5.xpm"));
+        list = Recents::list (props);
+        CHECK (list.size() == 12 && list[0].endsWith ("kit5.xpm") && list.indexOf (list[0], false, 1) < 0, "reopening moves it to the top, once");
+    }
+
     SECTION ("Config folder and presets");
     auto configDir = workDir.getChildFile ("config");
     CHECK (UserFiles::configDirectory() == configDir, "KAIA_CONFIG_DIR override");

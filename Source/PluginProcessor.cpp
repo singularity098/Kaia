@@ -1159,6 +1159,53 @@ void KaiaProcessor::clonePad (int target, int source)
     editPad (target, [&copy] (Pad& p) { copyPadKeepingNotes (p, copy); });
 }
 
+void KaiaProcessor::copyPad (int padIndex)
+{
+    if (padIndex >= 0 && padIndex < (int) kit.pads.size() && ! kit.pads[(size_t) padIndex].layers.empty())
+        padClipboard = kit.pads[(size_t) padIndex];
+}
+
+void KaiaProcessor::pastePad (int padIndex)
+{
+    if (! padClipboard || padIndex < 0 || padIndex >= (int) kit.pads.size())
+        return;
+    auto copy = *padClipboard;
+    bool haveAll = std::all_of (copy.layers.begin(), copy.layers.end(), [this] (const Layer& l)
+    {
+        return ! l.hasSample() || samples.count (l.sample.toString()) > 0;
+    });
+    if (haveAll)
+    {
+        editPad (padIndex, [&copy] (Pad& p) { copyPadKeepingNotes (p, copy); });
+        return;
+    }
+
+    // Copied from another kit: load its samples first
+    enqueueJob ([this, padIndex, copy]
+    {
+        Kit single;
+        single.pads.push_back (copy);
+        for (auto& l : single.pads.front().layers)
+            l.missing = false;
+        SampleMap loaded;
+        juce::StringArray loadWarnings;
+        KitLoader::loadSamples (single, loaded, loadWarnings);
+
+        postToMessageThread ([this, padIndex, pad = single.pads.front(), loaded, loadWarnings]
+        {
+            if (padIndex >= (int) kit.pads.size())
+                return;
+            for (auto& [key, data] : loaded)
+                samples[key] = data;
+            copyPadKeepingNotes (kit.pads[(size_t) padIndex], pad);
+            rebuildRuntime();
+            setStatus ("Pasted on pad " + padName (padIndex)
+                       + (loadWarnings.isEmpty() ? juce::String() : " (" + loadWarnings.joinIntoString ("; ") + ")"),
+                       ! loadWarnings.isEmpty());
+        });
+    });
+}
+
 void KaiaProcessor::editKit (const std::function<void (Kit&)>& edit)
 {
     edit (kit);

@@ -288,6 +288,13 @@ braces on their own line).
   another pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
   `copyPadKeepingNotes` (Kit.h, also used by Copy/Paste): layers and every setting, the target keeps
   its note (keygroups: key range). Samples are shared through the `SampleMap`, nothing is reloaded.
+* Copy/Paste pad (desktop pad menu; Android ⋮ pad menu): `KaiaProcessor::copyPad`/`pastePad`, the copy
+  (`padClipboard`, per instance) outlives kit loads. Pasting with every sample already in the
+  `SampleMap` is a plain `copyPadKeepingNotes`; into another kit the pad's samples are loaded on the
+  loader thread first (`KitLoader::loadSamples` on a one-pad kit). JNI `copyPad`/`pastePad`/`hasCopiedPad`.
+* Recent files: `Recents::list/add` (UserFiles; shared setting `recent`, 12 paths). Desktop: *Open →
+  Recent* (files picked in Open); Android: *Recent…* in Programs (files opened from the Files tab,
+  `KaiaStore.openFile`; JNI `recents`/`addRecent`).
 * Sample loops are only honoured when the shared setting `playLoops` is on (off by default);
   `buildRuntime (..., playLoops)` drops them otherwise.
 * `KaiaTests` overrides global `operator new` and fails if `process()` allocates — keep it passing.

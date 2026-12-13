@@ -127,7 +127,7 @@ fun FilesScreen(modifier: Modifier = Modifier) {
             when (fileKind(f)) {
                 FileKind.Audio -> Native.previewSample(f.absolutePath)
                 FileKind.Preset -> KaiaStore.loadPreset(f.absolutePath)
-                FileKind.Program, FileKind.Expansion -> KaiaStore.openPack(f.absolutePath)
+                FileKind.Program, FileKind.Expansion -> KaiaStore.openFile(f.absolutePath)
                 else -> {}
             }
         },
@@ -140,14 +140,14 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                     KMenuItem("Play in Keys mode") { close(); KaiaStore.instrumentFromSample(f.absolutePath) }
                 }
                 FileKind.Folder -> {
-                    KMenuItem("Open as kit (samples on pads)") { close(); KaiaStore.openPack(f.absolutePath) }
+                    KMenuItem("Open as kit (samples on pads)") { close(); KaiaStore.openFile(f.absolutePath) }
                     KMenuItem("Add to library folders") { close(); Native.addLibraryRoot(f.absolutePath) }
                 }
                 FileKind.Program -> {
-                    KMenuItem("Open") { close(); KaiaStore.openPack(f.absolutePath) }
+                    KMenuItem("Open") { close(); KaiaStore.openFile(f.absolutePath) }
                     KMenuItem("Play in Keys mode (keygroup programs)") { close(); KaiaStore.instrumentProgram(f.absolutePath) }
                 }
-                else -> KMenuItem("Open") { close(); if (fileKind(f) == FileKind.Preset) KaiaStore.loadPreset(f.absolutePath) else KaiaStore.openPack(f.absolutePath) }
+                else -> KMenuItem("Open") { close(); if (fileKind(f) == FileKind.Preset) KaiaStore.loadPreset(f.absolutePath) else KaiaStore.openFile(f.absolutePath) }
             }
         },
         trailing = { f ->

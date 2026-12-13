@@ -131,7 +131,6 @@ private:
     juce::SharedResourcePointer<SharedSettings> sharedSettings;
     juce::PropertiesFile& settings() { return sharedSettings->get(); }
     std::unique_ptr<juce::AlertWindow> presetDialog;
-    std::unique_ptr<Pad> clipboard;
     juce::ComponentBoundsConstrainer constrainer;
 
     void updateCover();

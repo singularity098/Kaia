@@ -72,7 +72,7 @@ sources), with a native Jetpack Compose interface:
 * Pads play on touch-down at a velocity from where you hit them (top = hardest; or always 127),
   several fingers at once. Slide a finger across the pads to play each pad it passes over (at the
   velocity it landed with). The ⋮ button after the bank buttons opens the selected pad's menu
-  (samples, rename, MIDI Learn, mute, solo, clone another pad, clear): pads have no long press, so
+  (samples, rename, MIDI Learn, mute, solo, copy and paste, clone another pad, clear): pads have no long press, so
   holding a pad that sustains a note never pops up a menu. *Clone another pad* copies a pad's samples and settings onto this
   one, which keeps its own note.
 * **MIDI**: every MIDI device Android sees is connected automatically (USB, e.g. an e-drum module
@@ -148,11 +148,12 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   next to Programs. Click Loop, Files, Library or Programs again (or *Done*) to go back to the pad
   editor.
 * **Open** a program (.xpm/.pgm), an expansion (.xpn), a folder, or audio files — or drag any of
-  them onto the window. Recent files are under *Open → Recent*.
+  them onto the window. Recent files are under *Open → Recent* (on Android, *Recent…* in Programs,
+  for what you opened from the Files tab; the list is shared with the desktop's).
 * **Programs** lists every program in the open expansion or folder; click one or use the arrow
   keys to switch kits. `<` and `>` step through them.
 * **Pads**: click to play (higher on the pad = harder hit). Right-click to load samples, add
-  layers, copy/paste or clear the pad, or *Clone pad from* to copy another pad's samples and
+  layers, copy/paste the pad (into another kit too: its samples come along) or clear it, or *Clone pad from* to copy another pad's samples and
   settings onto it (it keeps its own note). *Open → New empty kit* starts from blank pads.
   Drop audio files on a pad to replace its sample; several files become round-robin layers.
 * **Switching pads off**: the power button above pad 16 enters on/off mode. Tap pads to switch

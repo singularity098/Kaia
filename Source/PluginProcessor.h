@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 // KAIA_HEADLESS: the Android app runs this processor without JUCE's GUI modules (its UI is native)
 #if KAIA_HEADLESS
  #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
@@ -86,6 +88,11 @@ public:
     void editKit (const std::function<void (Kit&)>& edit);
     // Copies pad `source` of this kit onto `target` (layers and settings), keeping the target's note
     void clonePad (int target, int source);
+    // Copy/Paste pad: the copy outlives kit loads, so a pad can be pasted into another kit; its
+    // samples are loaded (loader thread) when the kit doesn't have them yet. Keeps the target's note.
+    void copyPad (int padIndex);
+    bool hasCopiedPad() const { return padClipboard.has_value(); }
+    void pastePad (int padIndex);
 
     // Library auditions: played on Main, never added to the kit
     void previewSample (const SampleRef& ref);
@@ -203,6 +210,8 @@ private:
     SamplerEngine engine;
 
     Kit kit;
+
+    std::optional<Pad> padClipboard;   // Copy pad / Paste pad (message thread)
     SampleMap samples;
     TriggerMap triggers;
     Loop loop;

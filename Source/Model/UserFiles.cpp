@@ -217,4 +217,23 @@ bool Favourites::save (const std::set<juce::String>& keys)
     return file.replaceWithText (lines.joinIntoString ("\n") + (lines.isEmpty() ? "" : "\n"), false, false, "\n");
 }
 
+//==============================================================================
+juce::StringArray Recents::list (juce::PropertiesFile& settings)
+{
+    auto list = juce::StringArray::fromLines (settings.getValue ("recent"));
+    list.removeEmptyStrings();
+    return list;
+}
+
+void Recents::add (juce::PropertiesFile& settings, const juce::File& f)
+{
+    auto list = Recents::list (settings);
+    list.removeString (f.getFullPathName());
+    list.insert (0, f.getFullPathName());
+    while (list.size() > 12)
+        list.remove (list.size() - 1);
+    settings.setValue ("recent", list.joinIntoString ("\n"));
+    settings.saveIfNeeded();
+}
+
 }

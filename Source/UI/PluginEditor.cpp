@@ -675,21 +675,13 @@ juce::File KaiaEditor::lastFolder()
 
 juce::StringArray KaiaEditor::getRecents()
 {
-    auto list = juce::StringArray::fromLines (settings().getValue ("recent"));
-    list.removeEmptyStrings();
-    return list;
+    return Recents::list (settings());
 }
 
 void KaiaEditor::addRecent (const juce::File& f)
 {
-    auto list = getRecents();
-    list.removeString (f.getFullPathName());
-    list.insert (0, f.getFullPathName());
-    while (list.size() > 12)
-        list.remove (list.size() - 1);
-    settings().setValue ("recent", list.joinIntoString ("\n"));
     settings().setValue ("lastFolder", (f.isDirectory() ? f : f.getParentDirectory()).getFullPathName());
-    settings().saveIfNeeded();
+    Recents::add (settings(), f);
 }
 
 void KaiaEditor::showOpenMenu()
@@ -808,7 +800,7 @@ void KaiaEditor::showPadMenu (int pad, juce::Point<int>)
     menu.addItem (2, "Add layer(s)...", (int) kit.pads[(size_t) pad].layers.size() < kMaxLayers);
     menu.addSeparator();
     menu.addItem (3, "Copy pad", hasLayers);
-    menu.addItem (4, "Paste pad", clipboard != nullptr);
+    menu.addItem (4, "Paste pad", processor.hasCopiedPad());
     {
         // Clone: every other pad with samples, by bank (ids 100 + pad index)
         juce::PopupMenu clone;
@@ -870,14 +862,8 @@ void KaiaEditor::showPadMenu (int pad, juce::Point<int>)
             }
             case 1: chooseSamplesForPad (pad, KaiaProcessor::AssignMode::Replace, 0); break;
             case 2: chooseSamplesForPad (pad, KaiaProcessor::AssignMode::Append, 0); break;
-            case 3: clipboard = std::make_unique<Pad> (processor.getKit().pads[(size_t) pad]); break;
-            case 4:
-                if (clipboard != nullptr)
-                {
-                    auto copy = *clipboard;
-                    processor.editPad (pad, [&copy] (Pad& p) { copyPadKeepingNotes (p, copy); });
-                }
-                break;
+            case 3: processor.copyPad (pad); break;
+            case 4: processor.pastePad (pad); break;
             case 5: processor.editPad (pad, [] (Pad& p) { auto note = p.note; auto lo = p.noteLow, hi = p.noteHigh; p = Pad(); p.note = note; p.noteLow = lo; p.noteHigh = hi; }); break;
             default: break;
         }
