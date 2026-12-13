@@ -2333,6 +2333,25 @@ static void testLibrary()
     CHECK (reused, "unchanged archive taken from the cache");
 
     // Cancelling stops early
+    // Several library folders: merged; a folder inside another one isn't listed twice
+    {
+        auto second = workDir.getChildFile ("library2");
+        second.getChildFile ("Claps").createDirectory();
+        writeWav (second.getChildFile ("Claps/clap1.wav"), { 900.0, 0.5f, 0.05 });
+        juce::Array<juce::File> roots { lib, second, lib.getChildFile ("Expansions"), workDir.getChildFile ("gone") };
+        auto merged = Library::scan (roots, &restored);
+        CHECK ((int) merged.packs.size() == (int) index.packs.size() + 1 && merged.numSamples() == index.numSamples() + 1,
+               "two library folders merge into one index (got " << (int) merged.packs.size() << " packs)");
+        CHECK (merged.roots == roots, "the index keeps every folder");
+        auto mergedBack = LibraryIndex::fromXml (*merged.toXml());
+        CHECK (mergedBack.roots == roots && mergedBack.packs.size() == merged.packs.size(), "the cache keeps every folder");
+        auto oldCache = merged.toXml();
+        while (auto* r = oldCache->getChildByName ("Root"))
+            oldCache->removeChildElement (r, true);
+        CHECK (LibraryIndex::fromXml (*oldCache).roots == juce::Array<juce::File> { lib }, "a cache from before multiple folders keeps its folder");
+        second.deleteRecursively();
+    }
+
     auto cancelled = Library::scan (lib, nullptr, [] (const juce::String&) { return false; });
     CHECK (cancelled.packs.size() < index.packs.size(), "scan can be cancelled");
 

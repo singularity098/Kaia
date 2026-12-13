@@ -952,7 +952,7 @@ LibraryBrowser::LibraryBrowser (KaiaProcessor& p) : processor (p)
     closeButton.onClick = [this] { if (onClose) onClose(); };
     rescanButton.setTooltip ("Scan the library folder again");
     rescanButton.onClick = [this] { library->rescan(); };
-    folderButton.setTooltip ("Choose the folder that holds your expansions and samples");
+    folderButton.setTooltip ("Your library folders (expansions, program folders, samples): add one, or remove one");
     folderButton.onClick = [this] { if (onChooseFolder) onChooseFolder(); };
     for (auto* b : { &closeButton, &rescanButton, &folderButton })
         addAndMakeVisible (b);
@@ -1156,7 +1156,7 @@ void LibraryBrowser::updateHint()
     auto filter = search.getText().trim();
     juce::String text;
     if (library->getRoot() == juce::File())
-        text = "Choose your library folder (Folder...) to browse all your expansions and samples here.";
+        text = "Add your library folders (Folders...) to browse all your expansions and samples here.";
     else if (favouritesOnly && ! tileMode && root != nullptr && root->getNumSubItems() == 0)
         text = filter.isEmpty() ? "No favourites yet: click the star next to a program or sample to add it."
                                 : "No favourite matches \"" + filter + "\".";
@@ -1244,7 +1244,7 @@ void LibraryBrowser::resized()
     buttons.removeFromRight (6);
     rescanButton.setBounds (buttons.removeFromRight (72));
     buttons.removeFromRight (6);
-    folderButton.setBounds (buttons.removeFromRight (76));
+    folderButton.setBounds (buttons.removeFromRight (84));
     buttons.removeFromRight (6);
     tilesButton.setBounds (buttons.removeFromRight (60));
 
@@ -1539,9 +1539,12 @@ void LibraryBrowser::paint (juce::Graphics& g)
     g.drawText ("Library", h.removeFromTop (26), juce::Justification::centredLeft);
     g.setColour (Colours::textDim);
     g.setFont (uiFont (12.5f));
-    auto rootDir = library->getRoot();
+    auto roots = library->getRoots();
     auto status = library->getStatus();
-    g.drawText ((rootDir == juce::File() ? juce::String() : rootDir.getFullPathName() + "   ") + status,
+    juce::String where = roots.isEmpty() ? juce::String()
+                       : roots.size() == 1 ? roots.getFirst().getFullPathName()
+                                           : juce::String (roots.size()) + " folders";
+    g.drawText ((where.isEmpty() ? juce::String() : where + "   ") + status,
                 h.removeFromTop (18), juce::Justification::centredLeft, true);
 }
 

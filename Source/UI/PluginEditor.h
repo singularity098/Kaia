@@ -76,7 +76,8 @@ private:
     enum class Panel { PadEditor, Loop, Files, Library, Programs, Settings };
     void showPanel (Panel panel);
     void togglePanel (Panel panel)   { showPanel (currentPanel == panel ? Panel::PadEditor : panel); }
-    void chooseLibraryFolder();
+    void chooseLibraryFolder();      // the library folders menu
+    void addLibraryFolder();
     void chooseFilesFolder();
     void savePresetDialog();
     void addRecent (const juce::File& f);

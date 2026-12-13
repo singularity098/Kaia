@@ -220,7 +220,9 @@ std::unique_ptr<juce::XmlElement> LibraryIndex::toXml() const
 {
     auto xml = std::make_unique<juce::XmlElement> ("KaiaLibrary");
     xml->setAttribute ("version", 1);
-    xml->setAttribute ("root", root.getFullPathName());
+    xml->setAttribute ("root", roots.isEmpty() ? juce::String() : roots.getFirst().getFullPathName());   // older versions
+    for (auto& r : roots)
+        xml->createNewChildElement ("Root")->setAttribute ("path", r.getFullPathName());
     for (auto& p : packs)
     {
         auto* e = xml->createNewChildElement ("Pack");
@@ -242,7 +244,11 @@ LibraryIndex LibraryIndex::fromXml (const juce::XmlElement& xml)
     LibraryIndex index;
     if (! xml.hasTagName ("KaiaLibrary"))
         return index;
-    index.root = juce::File (xml.getStringAttribute ("root"));
+    for (auto* r : xml.getChildWithTagNameIterator ("Root"))
+        if (juce::File::isAbsolutePath (r->getStringAttribute ("path")))
+            index.roots.add (juce::File (r->getStringAttribute ("path")));
+    if (index.roots.isEmpty() && juce::File::isAbsolutePath (xml.getStringAttribute ("root")))
+        index.roots.add (juce::File (xml.getStringAttribute ("root")));     // a cache from before multiple folders
     for (auto* e : xml.getChildWithTagNameIterator ("Pack"))
     {
         auto path = e->getStringAttribute ("file");
@@ -321,17 +327,37 @@ LibraryPack Library::scanArchive (const juce::File& xpn)
 
 LibraryIndex Library::scan (const juce::File& root, const LibraryIndex* previous, const std::function<bool (const juce::String&)>& keepGoing)
 {
-    LibraryIndex index;
-    index.root = root;
-    if (! root.isDirectory())
-        return index;
+    juce::Array<juce::File> roots;
+    if (root != juce::File())
+        roots.add (root);
+    return scan (roots, previous, keepGoing);
+}
 
-    Walker w;
-    w.root = root;
-    w.previous = previous;
-    w.keepGoing = &keepGoing;
-    w.out = &index;
-    w.walk (root, 0);
+LibraryIndex Library::scan (const juce::Array<juce::File>& roots, const LibraryIndex* previous, const std::function<bool (const juce::String&)>& keepGoing)
+{
+    LibraryIndex index;
+    index.roots = roots;
+
+    for (auto& root : roots)
+    {
+        if (! root.isDirectory())
+            continue;
+        // A folder inside another library folder is already walked with it
+        bool nested = false;
+        for (auto& other : roots)
+            nested = nested || (other != root && other.isDirectory() && root.isAChildOf (other));
+        if (nested)
+            continue;
+
+        Walker w;
+        w.root = root;
+        w.previous = previous;
+        w.keepGoing = &keepGoing;
+        w.out = &index;
+        w.walk (root, 0);
+        if (w.cancelled)
+            break;
+    }
 
     std::stable_sort (index.packs.begin(), index.packs.end(), [] (const LibraryPack& a, const LibraryPack& b)
     {
@@ -353,7 +379,7 @@ public:
         stopThread (10000);
     }
 
-    void request (const juce::File& root, bool loadCache)
+    void request (const juce::Array<juce::File>& root, bool loadCache)
     {
         {
             const juce::ScopedLock sl (requestLock);
@@ -371,7 +397,7 @@ public:
         int handled = 0;
         while (! threadShouldExit())
         {
-            juce::File root;
+            juce::Array<juce::File> root;
             bool loadCache;
             int serial;
             {
@@ -396,7 +422,7 @@ public:
                 if (auto xml = juce::parseXML (UserFiles::libraryCacheFile()))
                 {
                     auto cached = std::make_shared<LibraryIndex> (LibraryIndex::fromXml (*xml));
-                    if (cached->root == root)
+                    if (cached->roots == root)
                     {
                         previous = cached;
                         publish (cached, "Updating library...");
@@ -429,20 +455,32 @@ public:
                 continue;
 
             // Cache for the next session (the config folder is the only place Kaia writes to)
-            if (root.isDirectory())
+            bool anyFolder = false;
+            juce::StringArray missing;
+            for (auto& r : root)
+            {
+                anyFolder = anyFolder || r.isDirectory();
+                if (! r.isDirectory())
+                    missing.add (r.getFullPathName());
+            }
+            if (anyFolder)
             {
                 UserFiles::configDirectory().createDirectory();
                 result->toXml()->writeTo (UserFiles::libraryCacheFile());
             }
 
             juce::String summary;
-            if (root == juce::File())
+            if (root.isEmpty())
                 summary = "No library folder set.";
-            else if (! root.isDirectory())
-                summary = root.getFullPathName() + " not found.";
+            else if (! anyFolder)
+                summary = missing.joinIntoString (", ") + " not found.";
             else
+            {
                 summary = juce::String ((int) result->packs.size()) + " packs, " + juce::String (result->numPrograms())
                           + " programs, " + juce::String (result->numSamples()) + " samples";
+                if (! missing.isEmpty())
+                    summary << " (not found: " << missing.joinIntoString (", ") << ")";
+            }
             service.scanning = false;
             publish (result, summary);
         }
@@ -471,7 +509,7 @@ private:
 
     LibraryService& service;
     juce::CriticalSection requestLock;
-    juce::File requestedRoot;
+    juce::Array<juce::File> requestedRoot;
     bool requestLoadCache = false;
     int requestSerial = 0;
     juce::WaitableEvent wake;
@@ -480,10 +518,15 @@ private:
 LibraryService::LibraryService()
 {
     juce::SharedResourcePointer<SharedSettings> settings;
-    auto path = settings->get().getValue ("libraryFolder");
-    root = juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+    auto& props = settings->get();
+    // One folder per line; settings from before multiple folders only have libraryFolder
+    auto lines = props.containsKey ("libraryFolders") ? juce::StringArray::fromLines (props.getValue ("libraryFolders"))
+                                                      : juce::StringArray (props.getValue ("libraryFolder"));
+    for (auto& path : lines)
+        if (juce::File::isAbsolutePath (path.trim()) && ! roots.contains (juce::File (path.trim())))
+            roots.add (juce::File (path.trim()));
     index = std::make_shared<LibraryIndex>();
-    status = root == juce::File() ? "No library folder set." : "Not scanned yet.";
+    status = roots.isEmpty() ? "No library folder set." : "Not scanned yet.";
     thread = std::make_unique<ScanThread> (*this);
 }
 
@@ -493,23 +536,61 @@ LibraryService::~LibraryService()
     thread.reset();
 }
 
+juce::Array<juce::File> LibraryService::getRoots() const
+{
+    const juce::ScopedLock sl (lock);
+    return roots;
+}
+
 juce::File LibraryService::getRoot() const
 {
     const juce::ScopedLock sl (lock);
-    return root;
+    return roots.isEmpty() ? juce::File() : roots.getFirst();
+}
+
+void LibraryService::setRoots (const juce::Array<juce::File>& folders)
+{
+    juce::Array<juce::File> unique;
+    for (auto& f : folders)
+        if (f != juce::File() && ! unique.contains (f))
+            unique.add (f);
+    {
+        const juce::ScopedLock sl (lock);
+        roots = unique;
+    }
+    juce::StringArray paths;
+    for (auto& f : unique)
+        paths.add (f.getFullPathName());
+    juce::SharedResourcePointer<SharedSettings> settings;
+    settings->get().setValue ("libraryFolders", paths.joinIntoString ("\n"));
+    settings->get().setValue ("libraryFolder", paths.isEmpty() ? juce::String() : paths[0]);
+    settings->get().saveIfNeeded();
+    started = true;
+    startScan (false);
 }
 
 void LibraryService::setRoot (const juce::File& folder)
 {
-    {
-        const juce::ScopedLock sl (lock);
-        root = folder;
-    }
-    juce::SharedResourcePointer<SharedSettings> settings;
-    settings->get().setValue ("libraryFolder", folder.getFullPathName());
-    settings->get().saveIfNeeded();
-    started = true;
-    startScan (false);
+    juce::Array<juce::File> list;
+    if (folder != juce::File())
+        list.add (folder);
+    setRoots (list);
+}
+
+void LibraryService::addRoot (const juce::File& folder)
+{
+    auto list = getRoots();
+    if (folder == juce::File() || list.contains (folder))
+        return;
+    list.add (folder);
+    setRoots (list);
+}
+
+void LibraryService::removeRoot (const juce::File& folder)
+{
+    auto list = getRoots();
+    list.removeFirstMatchingValue (folder);
+    setRoots (list);
 }
 
 void LibraryService::rescan()
@@ -529,7 +610,7 @@ void LibraryService::ensureScanned()
 void LibraryService::startScan (bool loadCacheFirst)
 {
     scanning = true;
-    thread->request (getRoot(), loadCacheFirst);
+    thread->request (getRoots(), loadCacheFirst);
     sendChangeMessage();
 }
 

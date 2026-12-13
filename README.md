@@ -224,9 +224,10 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   pattern there as a MIDI clip (one pattern long, swing included, at the loop's tempo), or use
   *Save pattern as MIDI file…* in its menu. Dragged files are written to `midi/` in the config folder
   (the last 16 are kept).
-* **Library** (header): set your library folder once (*Folder…* or *Settings*), and Kaia scans it
-  in the background: every `.xpn`, every folder with programs, and every folder of samples, listed
-  at the top level. Click an expansion to open it: its *Programs* and *Samples* open with it (click
+* **Library** (header): add your library folders once (*Folders…* or *Settings*: as many as you
+  like, e.g. an expansions drive and a samples folder; the same menu removes one), and Kaia scans
+  them in the background: every `.xpn`, every folder with programs, and every folder of samples,
+  from all folders together, listed at the top level. Click an expansion to open it: its *Programs* and *Samples* open with it (click
   them, or a heading, to close them; the triangle next to a program shows its pads). **Click a program** (or preset) to load it. With *Click to hear* on,
   clicking a sample or pad plays it, again on every click. Double-click a sample or pad to put it
   on the selected pad (named at the bottom of the list), or **drag** it onto any pad
@@ -242,7 +243,7 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   **Tiles** switches to a cover-art view of your packs (2, 3 or 4 columns; the search box filters
   packs by name). Tap a pack to load it; switch back with **List** and that pack is open there.
 * **Files** (header): a plain file explorer that starts in a folder of your choice (*Folder…* or
-  *Settings → Library → Files tab*; until you choose one it starts in the library folder). It shows
+  *Settings → Library → Files tab*; until you choose one it starts in the first library folder). It shows
   folders, samples, programs and expansions as they are on disk; nothing is scanned or added to the
   library. Click a folder to open it, **click a sample** to hear it, click a program or expansion to
   load it; double-click a sample or **drag** it onto a pad to use it, as in the Library. The filter

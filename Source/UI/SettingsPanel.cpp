@@ -608,12 +608,15 @@ void SettingsPanel::refresh()
 
     loopsToggle.setToggleState (processor.getPlayLoops(), juce::dontSendNotification);
 
-    auto root = library->getRoot();
-    libraryPath.setText ((root == juce::File() ? juce::String ("No library folder set. Choose the folder that holds your expansions (.xpn), program folders and samples.")
-                                               : root.getFullPathName() + "\n" + library->getStatus())
+    auto roots = library->getRoots();
+    juce::StringArray paths;
+    for (auto& f : roots)
+        paths.add (f.getFullPathName());
+    libraryPath.setText ((roots.isEmpty() ? juce::String ("No library folder set. Add the folders that hold your expansions (.xpn), program folders and samples.")
+                                          : paths.joinIntoString ("\n") + "\n" + library->getStatus())
                          + "\nKaia only reads from the library: files there are never changed.",
                          juce::dontSendNotification);
-    rescanButton.setEnabled (root != juce::File());
+    rescanButton.setEnabled (! roots.isEmpty());
     filesPath.setText ("Files tab: " + FileBrowser::rootFolder().getFullPathName()
                        + "\nA plain view of a folder on disk, not scanned into the library.", juce::dontSendNotification);
     flingSlider.setValue (std::round (KineticScroller::flingFromSettings() * 10.0f), juce::dontSendNotification);
@@ -676,10 +679,10 @@ void SettingsPanel::resized()
 
     y += 18;
     headings[2]->setBounds (row (22));
-    libraryPath.setBounds (row (60));
+    libraryPath.setBounds (row (60 + 16 * juce::jmax (0, library->getRoots().size() - 1)));
     y += 4;
     auto libButtons = row (26);
-    chooseLibraryButton.setBounds (libButtons.removeFromLeft (130));
+    chooseLibraryButton.setBounds (libButtons.removeFromLeft (100));
     libButtons.removeFromLeft (6);
     rescanButton.setBounds (libButtons.removeFromLeft (80));
     y += 10;

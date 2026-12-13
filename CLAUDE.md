@@ -61,7 +61,7 @@ Source/
     KitLoader               listPrograms (folder / xpn / siblings), parseProgram (+ sample resolution),
                             loadSamples (parallel decode, weak cache), reloadKit, relinkMissing,
                             readPackArtwork (cover only, for the library tiles)
-    Library                 scan of the library folder into packs (xpn / program folder / sample
+    Library                 scan of the library folders into packs (xpn / program folder / sample
                             folder), XML cache, LibraryService (shared, background scan thread)
   Engine/
     SampleData.h            immutable decoded audio (float, zero-padded both ends), SampleMap
@@ -504,7 +504,13 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
   MPC2000XL decay-switch, per-program output routing, MIDI channel filter.
 * Windows/macOS builds are produced by CI but haven't been tried in a host.
 * Drum-module maps: only the TD-10 has been tried with real hardware (by the owner).
-* Library: one root folder; packs are listed at the top level (presets under a heading above them);
+* Library: several root folders (owner's request, 2026-12-13): `LibraryService::getRoots/setRoots/addRoot/
+  removeRoot`, settings `libraryFolders` (one path per line; `libraryFolder` keeps the first, read when
+  `libraryFolders` is missing, and `setRoot` replaces them all, as Android's "Use as library folder"
+  does); `Library::scan (roots, ...)` walks each (skipping one inside another) into one index, the cache
+  stores `<Root path>` children (old caches' `root` attribute still reads). Desktop: *Folders...* (library
+  header, Settings) opens a menu: each folder (remove, show) and *Add folder...*. Android still picks one
+  folder. Packs from all folders are listed together at the top level (presets under a heading above them);
   opening a pack opens its Programs and Samples groups. Program pads are parsed on the message
   thread when expanded. The list starts fully collapsed ("My presets" too; result headings open);
   Expand/Collapse all opens packs (not programs) / closes everything but a pack's group headings.

@@ -558,9 +558,47 @@ void KaiaEditor::showPanel (Panel panel)
 
 void KaiaEditor::chooseLibraryFolder()
 {
+    // The library folders: add one, or remove or open one of them. No folder yet: straight to the chooser.
     juce::SharedResourcePointer<LibraryService> service;
-    auto start = service->getRoot().isDirectory() ? service->getRoot() : lastFolder();
-    chooser = std::make_unique<juce::FileChooser> ("Choose your library folder (expansions, program folders, samples)", start);
+    auto roots = service->getRoots();
+    if (roots.isEmpty())
+    {
+        addLibraryFolder();
+        return;
+    }
+
+    juce::PopupMenu m;
+    m.addSectionHeader ("Library folders (Kaia only reads them)");
+    for (int i = 0; i < roots.size(); ++i)
+    {
+        juce::PopupMenu folder;
+        folder.addItem (1000 + i, "Remove from the library");
+        folder.addItem (2000 + i, "Show in file manager", roots[i].isDirectory());
+        m.addSubMenu (roots[i].getFullPathName() + (roots[i].isDirectory() ? juce::String() : "  (not found)"), folder);
+    }
+    m.addSeparator();
+    m.addItem (1, "Add folder...");
+    juce::Component::SafePointer<KaiaEditor> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options(), [safe, roots] (int r)
+    {
+        if (safe == nullptr)
+            return;
+        juce::SharedResourcePointer<LibraryService> lib;
+        if (r == 1)
+            safe->addLibraryFolder();
+        else if (r >= 1000 && r < 1000 + roots.size())
+            lib->removeRoot (roots[r - 1000]);
+        else if (r >= 2000 && r < 2000 + roots.size())
+            roots[r - 2000].revealToUser();
+    });
+}
+
+void KaiaEditor::addLibraryFolder()
+{
+    juce::SharedResourcePointer<LibraryService> service;
+    auto roots = service->getRoots();
+    auto start = ! roots.isEmpty() && roots.getLast().isDirectory() ? roots.getLast().getParentDirectory() : lastFolder();
+    chooser = std::make_unique<juce::FileChooser> ("Add a library folder (expansions, program folders, samples)", start);
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                           [this] (const juce::FileChooser& fc)
     {
@@ -568,7 +606,7 @@ void KaiaEditor::chooseLibraryFolder()
         if (! dir.isDirectory())
             return;
         juce::SharedResourcePointer<LibraryService> lib;
-        lib->setRoot (dir);
+        lib->addRoot (dir);
         showPanel (Panel::Library);
     });
 }

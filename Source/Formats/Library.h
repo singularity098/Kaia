@@ -30,7 +30,7 @@ struct LibraryPack
 
 struct LibraryIndex
 {
-    juce::File root;
+    juce::Array<juce::File> roots;      // the library folders, in the order the user added them
     std::vector<LibraryPack> packs;
 
     int numPrograms() const;
@@ -49,6 +49,9 @@ namespace Library
     // Only reads: nothing in the library is ever written.
     LibraryIndex scan (const juce::File& root, const LibraryIndex* previous,
                        const std::function<bool (const juce::String&)>& keepGoing = {});
+    // Several library folders, merged into one index (a folder inside another one is walked once)
+    LibraryIndex scan (const juce::Array<juce::File>& roots, const LibraryIndex* previous,
+                       const std::function<bool (const juce::String&)>& keepGoing = {});
 
     LibraryPack scanArchive (const juce::File& xpn);
 }
@@ -63,8 +66,14 @@ public:
     LibraryService();
     ~LibraryService() override;
 
-    juce::File getRoot() const;
-    void setRoot (const juce::File& folder);          // saves the setting and rescans
+    // The library folders (settings `libraryFolders`, one path per line; `libraryFolder` keeps the
+    // first for older versions). Changing them saves the setting and rescans.
+    juce::Array<juce::File> getRoots() const;
+    juce::File getRoot() const;                       // the first folder (none: juce::File())
+    void setRoots (const juce::Array<juce::File>& folders);
+    void setRoot (const juce::File& folder);          // replaces every folder with this one
+    void addRoot (const juce::File& folder);
+    void removeRoot (const juce::File& folder);
     void rescan();
     void ensureScanned();                             // first use in this process: load the cache, then refresh
 
@@ -81,7 +90,7 @@ private:
     mutable juce::CriticalSection lock;
     std::shared_ptr<const LibraryIndex> index;
     juce::String status;
-    juce::File root;
+    juce::Array<juce::File> roots;
     std::atomic<bool> scanning { false };
     bool started = false;
 };

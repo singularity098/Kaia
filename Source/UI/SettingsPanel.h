@@ -61,7 +61,7 @@ private:
     juce::Label loopsInfo;
 
     juce::Label libraryPath;
-    juce::TextButton chooseLibraryButton { "Choose folder..." }, rescanButton { "Rescan" };
+    juce::TextButton chooseLibraryButton { "Folders..." }, rescanButton { "Rescan" };
     juce::Label filesPath;
     juce::TextButton chooseFilesButton { "Choose folder..." };
     juce::Label flingLabel;

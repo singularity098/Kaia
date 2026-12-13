@@ -75,7 +75,7 @@ private:
     SearchBox search;
     juce::TreeView tree;
     std::unique_ptr<RootItem> root;
-    juce::TextButton closeButton { "Done" }, rescanButton { "Rescan" }, folderButton { "Folder..." };
+    juce::TextButton closeButton { "Done" }, rescanButton { "Rescan" }, folderButton { "Folders..." };
     juce::TextButton tilesButton { "Tiles" };
     juce::OwnedArray<juce::TextButton> columnButtons;     // 2, 3, 4 columns
     juce::ToggleButton autoPreview { "Click to hear" };
