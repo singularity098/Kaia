@@ -30,6 +30,22 @@ The owner built this to replace Kontakt Player for drum libraries because Kontak
 * Don't commit build output (`build*/` is ignored), generated `.xpn` packs, or third-party MPC
   files used for testing (they belong to other projects; keep them outside the repo).
 
+## Android and desktop parity
+
+* The desktop (plugin and standalone, `Source/UI`) and the Android app (`android/`) keep
+  feature parity unless the owner asks otherwise. When you add or change a feature in one, do
+  the same in the other in the same piece of work, without being asked, adapted to that
+  platform's way of working (touch instead of mouse, a menu button instead of a right-click,
+  and so on). A request that names one platform ("on Android, ...") still means both, unless it
+  says the other shouldn't change.
+* Leave a feature out of one only where that platform can't have it or the owner said so, and
+  record the exception below (and in the README) so it isn't taken for a gap later. If it's
+  unclear whether something belongs on both, ask.
+* When finishing, say which platforms the change covers.
+* Known, intended differences: see "Not on Android" under Android below (aux outputs, DAW sync,
+  MIDI file drag (Share instead), pad on/off), plus the Android-only audio settings and latency
+  test.
+
 ## Layout
 
 ```
