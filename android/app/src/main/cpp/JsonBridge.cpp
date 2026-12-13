@@ -282,6 +282,50 @@ juce::var state (const KaiaProcessor& p)
 }
 
 //==============================================================================
+juce::var keys (const KaiaProcessor& p)
+{
+    auto& k = p.getKeys();
+    auto o = obj();
+    o->setProperty ("mode", p.isKeysMode());
+    o->setProperty ("root", k.root);
+    o->setProperty ("scale", k.scale);
+    o->setProperty ("octave", k.octave);
+    o->setProperty ("minOctave", Keys::kMinOctave);
+    o->setProperty ("maxOctave", Keys::kMaxOctave);
+    o->setProperty ("midiChannel", k.midiChannel);
+    o->setProperty ("volumeDb", k.volumeDb);
+    o->setProperty ("ringOut", k.ringOut);
+    o->setProperty ("instrument", p.hasInstrument() ? p.getInstrument().name : juce::String());
+    juce::Array<juce::var> names;
+    for (auto& s : scales())
+        names.add (juce::String (s.name));
+    o->setProperty ("scales", names);
+    // The 16 pads, pad 1 first: note (-1 = none), scale degree (0 = none or chromatic), root
+    juce::Array<juce::var> notes, degrees, roots;
+    for (int slot = 0; slot < kPadsPerBank; ++slot)
+    {
+        auto n = k.noteForSlot (slot);
+        notes.add (n);
+        degrees.add (k.scale == 0 ? 0 : k.degreeOf (n));
+        roots.add (n >= 0 && k.isRoot (n));
+    }
+    o->setProperty ("notes", notes);
+    o->setProperty ("degrees", degrees);
+    o->setProperty ("roots", roots);
+    return o.get();
+}
+
+void applyKeysPatch (Keys& k, const juce::var& v)
+{
+    if (has (v, "root"))        k.root = juce::jlimit (0, 11, getI (v, "root"));
+    if (has (v, "scale"))       k.scale = juce::jlimit (0, (int) scales().size() - 1, getI (v, "scale"));
+    if (has (v, "octave"))      k.octave = juce::jlimit (Keys::kMinOctave, Keys::kMaxOctave, getI (v, "octave"));
+    if (has (v, "midiChannel")) k.midiChannel = juce::jlimit (0, 16, getI (v, "midiChannel"));
+    if (has (v, "volumeDb"))    k.volumeDb = juce::jlimit (-30.0f, 6.0f, getF (v, "volumeDb"));
+    if (has (v, "ringOut"))     k.ringOut = getB (v, "ringOut");
+}
+
+//==============================================================================
 void applyPadPatch (Pad& pad, const juce::var& v)
 {
     if (has (v, "name"))        pad.name = get (v, "name").toString();

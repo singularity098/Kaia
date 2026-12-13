@@ -158,6 +158,29 @@ data class PatternInfo(val bars: Int, val hits: IntArray) {
     override fun hashCode() = bars * 31 + hits.contentHashCode()
 }
 
+/** Keys mode (Source/Model/Keys.h): the pads play the instrument in a key and scale. */
+@Immutable
+data class KeysInfo(
+    val mode: Boolean = false, val root: Int = 0, val scale: Int = 2, val octave: Int = 3,
+    val minOctave: Int = -2, val maxOctave: Int = 8, val midiChannel: Int = 0, val volumeDb: Float = 0f,
+    val ringOut: Boolean = false, val instrument: String = "", val scales: List<String> = emptyList(),
+    /** per pad slot (pad 1 first): MIDI note (-1 none), scale degree (0 none), is a root */
+    val notes: List<Int> = List(16) { -1 }, val degrees: List<Int> = List(16) { 0 }, val roots: List<Boolean> = List(16) { false },
+) {
+    val hasInstrument get() = instrument.isNotEmpty()
+    companion object {
+        fun from(o: JSONObject) = KeysInfo(
+            o.optBoolean("mode"), o.optInt("root"), o.optInt("scale", 2), o.optInt("octave", 3),
+            o.optInt("minOctave", -2), o.optInt("maxOctave", 8), o.optInt("midiChannel"), o.optDouble("volumeDb", 0.0).toFloat(),
+            o.optBoolean("ringOut"), o.optString("instrument"), o.optJSONArray("scales").strings(),
+            o.optJSONArray("notes").ints(), o.optJSONArray("degrees").ints(),
+            o.optJSONArray("roots").let { a -> if (a == null) List(16) { false } else List(a.length()) { a.getBoolean(it) } },
+        )
+    }
+}
+
+val keyNames = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
 @Immutable
 data class LoopInfo(
     val numerator: Int = 4, val denominator: Int = 4, val grid: Int = 2, val gridTicks: Int = 12,
@@ -231,6 +254,8 @@ data class PresetInfo(val name: String, val path: String)
 data class LibraryStatus(
     val root: String = "", val scanning: Boolean = false, val status: String = "",
     val packs: Int = 0, val programs: Int = 0, val samples: Int = 0,
+    /** every library folder (root is the first) */
+    val roots: List<String> = emptyList(),
 )
 
 @Immutable
@@ -278,7 +303,7 @@ object Json {
                         it.optBoolean("protected"), it.optInt("programs"), it.optInt("samples")) } } }
     fun libraryStatus(s: String) = JSONObject(s).let {
         LibraryStatus(it.optString("root"), it.optBoolean("scanning"), it.optString("status"),
-                      it.optInt("packs"), it.optInt("programs"), it.optInt("samples"))
+                      it.optInt("packs"), it.optInt("programs"), it.optInt("samples"), it.optJSONArray("roots").strings())
     }
     fun programPads(s: String) = JSONArray(s).objects { ProgramPadInfo(it.optInt("index"), it.optString("label"), it.optString("name"), it.optInt("layers")) }
 }

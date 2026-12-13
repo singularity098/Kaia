@@ -137,10 +137,15 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                     KMenuItem("Play") { close(); Native.previewSample(f.absolutePath) }
                     KMenuItem("Put on pad ${padLabel(selectedPad)}") { close(); KaiaStore.assignSamples(selectedPad, listOf(f.absolutePath)) }
                     KMenuItem("Add as layer of ${padLabel(selectedPad)}") { close(); KaiaStore.assignSamples(selectedPad, listOf(f.absolutePath), mode = 1) }
+                    KMenuItem("Play in Keys mode") { close(); KaiaStore.instrumentFromSample(f.absolutePath) }
                 }
                 FileKind.Folder -> {
                     KMenuItem("Open as kit (samples on pads)") { close(); KaiaStore.openPack(f.absolutePath) }
-                    KMenuItem("Use as library folder") { close(); Native.setLibraryRoot(f.absolutePath) }
+                    KMenuItem("Add to library folders") { close(); Native.addLibraryRoot(f.absolutePath) }
+                }
+                FileKind.Program -> {
+                    KMenuItem("Open") { close(); KaiaStore.openPack(f.absolutePath) }
+                    KMenuItem("Play in Keys mode (keygroup programs)") { close(); KaiaStore.instrumentProgram(f.absolutePath) }
                 }
                 else -> KMenuItem("Open") { close(); if (fileKind(f) == FileKind.Preset) KaiaStore.loadPreset(f.absolutePath) else KaiaStore.openPack(f.absolutePath) }
             }

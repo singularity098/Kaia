@@ -15,12 +15,14 @@ juce::var loop (const Loop&);
 juce::var triggerMap (const TriggerMap&);
 juce::var drumModules();                          // built-in + custom
 juce::var loopTemplates();
+juce::var keys (const KaiaProcessor&);            // Keys mode: settings, the pads' notes, the instrument
 
 // Edits from the UI: only the properties present in `patch` change
 void applyPadPatch (Pad&, const juce::var& patch);
 void applyLayerPatch (Layer&, const juce::var& patch);
 void applyKitPatch (Kit&, const juce::var& patch);
 void applyLoopPatch (Loop&, const juce::var& patch);
+void applyKeysPatch (Keys&, const juce::var& patch);
 
 juce::String toString (const juce::var&);
 

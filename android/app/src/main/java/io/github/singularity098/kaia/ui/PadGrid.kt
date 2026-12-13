@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -42,21 +46,64 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import io.github.singularity098.kaia.engine.KaiaStore
 import io.github.singularity098.kaia.engine.Native
+import io.github.singularity098.kaia.engine.KeysInfo
 import io.github.singularity098.kaia.engine.PadInfo
+import io.github.singularity098.kaia.engine.keyNames
 import io.github.singularity098.kaia.engine.noteShort
 import io.github.singularity098.kaia.ui.theme.Kaia
 import kotlin.math.roundToInt
 
-/** Bank buttons A-H */
+/** Bank buttons A-H and the Keys button; in Keys mode the keys bar instead of the banks */
 @Composable
 fun BankBar(modifier: Modifier = Modifier) {
     val state = KaiaStore.state
     val kit = KaiaStore.kit
+    val keys = KaiaStore.keys
     val numBanks = ((kit.pads.size + 15) / 16).coerceIn(1, 8)
+    if (keys.mode) {
+        KeysBar(modifier)
+        return
+    }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (b in 0 until 8) {
             KButton(('A' + b).toString(), { KaiaStore.selectBank(b) }, Modifier.weight(1f),
                     selected = state.selectedBank == b, compact = true, enabled = b < numBanks)
+        }
+        KButton("Keys", { KaiaStore.setKeysMode(true) }, compact = true)
+    }
+}
+
+/**
+ * Keys mode's bar: the instrument (tap for its menu), key, scale, octave, and Keys to go back to the
+ * drum pads. On narrow screens in two rows.
+ */
+@Composable
+private fun KeysBar(modifier: Modifier) {
+    val keys = KaiaStore.keys
+    val c = Kaia.colors
+    BoxWithConstraints(modifier) {
+        val narrow = maxWidth < 520.dp
+        @Composable fun sound(m: Modifier) =
+            KButton(keys.instrument.ifEmpty { "Choose sound…" }, { KeysMenu.open = true }, m, compact = true)
+        @Composable fun keyAndScale(m: Modifier) = Row(m, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            KDropdown("", keyNames, keys.root, { KaiaStore.editKeys("root" to it) }, Modifier.width(72.dp))
+            KDropdown("", keys.scales, keys.scale, { KaiaStore.editKeys("scale" to it) }, Modifier.weight(1f))
+            KButton("-", { KaiaStore.editKeys("octave" to keys.octave - 1) }, compact = true, enabled = keys.octave > keys.minOctave)
+            KText("Oct ${keys.octave}", style = Kaia.type.small, color = c.text)
+            KButton("+", { KaiaStore.editKeys("octave" to keys.octave + 1) }, compact = true, enabled = keys.octave < keys.maxOctave)
+        }
+        val back = @Composable { KButton("Keys", { KaiaStore.setKeysMode(false) }, selected = true, compact = true) }
+        if (narrow) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { sound(Modifier.weight(1f)); back() }
+                keyAndScale(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                sound(Modifier.weight(0.4f))
+                keyAndScale(Modifier.weight(0.6f))
+                back()
+            }
         }
     }
 }
@@ -81,6 +128,7 @@ fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
     var gridSize by remember { mutableStateOf(IntSize.Zero) }
     val touch = remember { TouchTracker() }
     val fixedVelocity = remember { KaiaStore.setting("touchVelocity", "position") == "full" }
+    val keys = KaiaStore.keys
 
     BoxWithConstraints(modifier) {
         val gap = 8.dp
@@ -92,8 +140,12 @@ fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
             Modifier.align(Alignment.TopCenter).size(w * 4 + gap * 3, cellH * 4 + gap * 3)
                 .onSizeChanged { gridSize = it }
                 .pointerInteropFilter { e ->
-                    touch.handle(e, gridSize, bank, kit.pads.size, fixedVelocity,
-                                 onDown = { view.requestUnbufferedDispatch(e) }, onLongPress = onPadMenu)
+                    if (keys.mode)
+                        touch.handle(e, gridSize, 0, 16, fixedVelocity, keys.notes,
+                                     onDown = { view.requestUnbufferedDispatch(e) }, onLongPress = { KeysMenu.open = true })
+                    else
+                        touch.handle(e, gridSize, bank, kit.pads.size, fixedVelocity, null,
+                                     onDown = { view.requestUnbufferedDispatch(e) }, onLongPress = onPadMenu)
                     true
                 },
         ) {
@@ -101,6 +153,10 @@ fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
                 for (row in 3 downTo 0) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         for (col in 0 until 4) {
+                            if (keys.mode) {
+                                KeyCell(keys, row * 4 + col, Modifier.weight(1f).fillMaxSize())
+                                continue
+                            }
                             val index = bank * 16 + row * 4 + col
                             val pad = kit.pads.getOrNull(index)
                             PadCell(pad, index, index == state.selectedPad, state.learnPad == index, Modifier.weight(1f).fillMaxSize())
@@ -114,17 +170,33 @@ fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
 
 
 private class TouchTracker {
-    /** per pointer: the pad it plays (-1 = none), its velocity and its last position */
-    private class Finger(var pad: Int, val velocity: Int, var x: Float, var y: Float)
+    /** per pointer: the pad it plays (-1 = none), its velocity and its last position; Keys mode: the note */
+    private class Finger(var pad: Int, val velocity: Int, var x: Float, var y: Float, var note: Int = -1)
     private val fingers = HashMap<Int, Finger>()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var longPress: Runnable? = null
     private var downX = 0f
     private var downY = 0f
 
-    fun handle(e: MotionEvent, size: IntSize, bank: Int, numPads: Int, fixedVelocity: Boolean,
+    /** keyNotes: Keys mode, the note of each pad of the bank (pads play the instrument), else null */
+    fun handle(e: MotionEvent, size: IntSize, bank: Int, numPads: Int, fixedVelocity: Boolean, keyNotes: List<Int>?,
                onDown: () -> Unit, onLongPress: (Int) -> Unit) {
         if (size.width <= 0 || size.height <= 0) return
+        // a pad starts and stops: the drum pad, or in Keys mode its note (kept, as the octave may change while held)
+        fun start(f: Finger, pad: Int) {
+            f.pad = pad
+            if (pad < 0) return
+            if (keyNotes == null) Native.padDown(pad, f.velocity)
+            else {
+                f.note = keyNotes.getOrElse(pad % 16) { -1 }
+                if (f.note >= 0) Native.keyDown(f.note, f.velocity)
+            }
+        }
+        fun stop(f: Finger) {
+            if (f.pad >= 0 && keyNotes == null) Native.padUp(f.pad)
+            if (f.note >= 0) Native.keyUp(f.note)
+            f.note = -1
+        }
         val cellW = size.width / 4f
         val cellH = size.height / 4f
         fun padAt(x: Float, y: Float): Pair<Int, Float>? {
@@ -147,9 +219,8 @@ private class TouchTracker {
                 val t = s.toFloat() / steps
                 val pad = padAt(f.x + dx * t, f.y + dy * t)?.first ?: -1
                 if (pad != f.pad) {
-                    if (f.pad >= 0) Native.padUp(f.pad)
-                    if (pad >= 0) Native.padDown(pad, f.velocity)
-                    f.pad = pad
+                    stop(f)
+                    start(f, pad)
                     cancelLongPress()
                 }
             }
@@ -164,11 +235,12 @@ private class TouchTracker {
                 val hit = padAt(x, y)
                 val yInPad = hit?.second ?: 0.5f
                 val velocity = if (fixedVelocity) 127 else (40f + (1f - yInPad.coerceIn(0f, 1f)) * 87f).roundToInt().coerceIn(1, 127)
-                fingers[e.getPointerId(i)] = Finger(hit?.first ?: -1, velocity, x, y)
+                val finger = Finger(-1, velocity, x, y)
+                fingers[e.getPointerId(i)] = finger
                 if (hit == null) return
                 val pad = hit.first
-                Native.padDown(pad, velocity)
-                KaiaStore.selectPad(pad)
+                start(finger, pad)
+                if (keyNotes == null) KaiaStore.selectPad(pad)
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                     downX = e.x; downY = e.y
                     cancelLongPress()
@@ -185,11 +257,11 @@ private class TouchTracker {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = e.getPointerId(e.actionIndex)
-                fingers.remove(id)?.let { if (it.pad >= 0) Native.padUp(it.pad) }
+                fingers.remove(id)?.let { stop(it) }
                 if (e.actionMasked == MotionEvent.ACTION_UP) cancelLongPress()
             }
             MotionEvent.ACTION_CANCEL -> {
-                for (f in fingers.values) if (f.pad >= 0) Native.padUp(f.pad)
+                for (f in fingers.values) stop(f)
                 fingers.clear()
                 cancelLongPress()
             }
@@ -276,6 +348,126 @@ private fun PadCell(pad: PadInfo?, index: Int, selected: Boolean, learning: Bool
             }
         }
     }
+}
+
+/** A pad in Keys mode: its note (roots lit), the scale degree, flashes and sounding bar per note */
+@Composable
+private fun KeyCell(keys: KeysInfo, slot: Int, modifier: Modifier) {
+    val c = Kaia.colors
+    val live = KaiaStore.live
+    val note = keys.notes.getOrElse(slot) { -1 }
+    val root = keys.roots.getOrElse(slot) { false }
+    val sound = keys.hasInstrument && note >= 0
+    val shape = RoundedCornerShape(8.dp)
+    val hits = live.keyHits[note.coerceIn(0, 127)]
+    val voices = live.keyVoices[note.coerceIn(0, 127)]
+    val flash = remember(note) { FlashState() }
+
+    Box(
+        modifier
+            .clip(shape)
+            .background(if (sound) c.padLoaded else c.padEmpty)
+            .drawBehind {
+                if (note < 0) return@drawBehind
+                val h = hits.intValue
+                val now = KaiaStore.frameNanos.longValue
+                if (flash.lastHits < 0) flash.lastHits = h
+                else if (h != flash.lastHits) { flash.lastHits = h; flash.startNanos = now }
+                val age = (now - flash.startNanos) / 1_000_000f
+                if (c.tintPads) drawRect(c.dominant.copy(alpha = if (sound) 0.13f else 0.06f))
+                if (root) drawRect(c.ink(size.width, size.height, 0.15f))
+                if (flash.startNanos > 0 && age < 260f) drawRect(c.ink(size.width, size.height, (1f - age / 260f) * 0.55f))
+                if (voices.intValue > 0) {
+                    val barH = 3.dp.toPx()
+                    drawRoundRect(c.ink(size.width, barH), Offset(8.dp.toPx(), size.height - barH - 3.dp.toPx()),
+                                  Size(size.width - 16.dp.toPx(), barH), CornerRadius(barH / 2))
+                }
+            }
+            .then(if (c.gradient) Modifier.border(1.dp, c.outline, shape) else Modifier),
+    ) {
+        if (note < 0) return@Box
+        val degree = keys.degrees.getOrElse(slot) { 0 }
+        if (degree > 0) KText("$degree", Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                              style = Kaia.type.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = c.textDim)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val style = Kaia.type.title.copy(fontWeight = if (root) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal)
+            if (root && sound) InkText(noteShort(note), style = style)
+            else KText(noteShort(note), style = style, color = if (sound) c.text else c.textDim)
+        }
+    }
+}
+
+/** Keys mode's menu (the sound button, or a long press on a pad in Keys mode) */
+object KeysMenu {
+    var open by mutableStateOf(false)
+}
+
+@Composable
+fun KeysMenuHost() {
+    if (!KeysMenu.open) return
+    val c = Kaia.colors
+    val keys = KaiaStore.keys
+    val kit = KaiaStore.kit
+    val state = KaiaStore.state
+    var choosingPad by remember { mutableStateOf(false) }
+    var choosingSample by remember { mutableStateOf(false) }
+    val close = { KeysMenu.open = false }
+    val sources = kit.pads.filter { it.hasSample }
+    if (choosingPad) {
+        KDialog(close, "Play a pad in Keys mode", {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                var lastBank = -1
+                for (src in sources) {
+                    val b = src.index / 16
+                    if (b != lastBank && !src.isKeygroup) {
+                        lastBank = b
+                        KText("Bank ${'A' + b}", color = c.textDim, style = Kaia.type.small, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 8.dp))
+                    }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .plainClickable { KaiaStore.instrumentFromPad(src.index); close() }
+                            .padding(vertical = 10.dp, horizontal = 8.dp)) {
+                        KText(src.label, color = c.accent, modifier = Modifier.width(56.dp))
+                        KText(src.displayName, maxLines = 1)
+                    }
+                }
+            }
+        }) { KButton("Cancel", close) }
+        return
+    }
+    if (choosingSample) {
+        FilePickerDialog("A sample for Keys mode", false, KaiaStore.filesFolder(), close) { files ->
+            files.firstOrNull()?.let { KaiaStore.instrumentFromSample(it.absolutePath) }
+            close()
+        }
+        return
+    }
+    KDialog(close, "Keys: " + keys.instrument.ifEmpty { "no sound yet" }, {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            @Composable fun item(text: String, enabled: Boolean = true, action: () -> Unit) {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).plainClickable { if (enabled) action() }.padding(vertical = 12.dp, horizontal = 8.dp)) {
+                    KText(text, color = if (enabled) c.text else c.textDim, maxLines = 2)
+                }
+            }
+            val selected = kit.pads.getOrNull(state.selectedPad)
+            item("Selected pad" + (selected?.takeIf { it.hasSample }?.let { " (${it.label}  ${it.displayName})" } ?: ""),
+                 selected?.hasSample == true) { KaiaStore.instrumentFromPad(state.selectedPad); close() }
+            item("A pad of this kit…", sources.isNotEmpty()) { choosingPad = true }
+            item("A sample…") { choosingSample = true }
+            KText("Keygroup programs, and samples or pads of other packs: Play in Keys mode in the Library or Files tab.",
+                  Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = Kaia.type.small, color = c.textDim, maxLines = 3)
+            item("Remove the instrument", keys.hasInstrument) { KaiaStore.clearInstrument(); close() }
+            Spacer(Modifier.height(8.dp))
+            KText("Volume", style = Kaia.type.small, color = c.textDim, modifier = Modifier.padding(start = 8.dp, bottom = 2.dp))
+            DragValue(keys.volumeDb, SkewRange(-30f, 6f, interval = 0.5f), { fmtDb(it) }, { KaiaStore.editKeys("volumeDb" to it) },
+                      Modifier.fillMaxWidth().padding(horizontal = 8.dp), default = 0f)
+            Spacer(Modifier.height(8.dp))
+            KToggle("Let notes ring out (don't stop when released)", keys.ringOut, { KaiaStore.editKeys("ringOut" to it) }, Modifier.padding(horizontal = 8.dp))
+            Spacer(Modifier.height(8.dp))
+            KDropdown("MIDI input (a keyboard on this channel plays the instrument)",
+                      listOf("Off") + (1..16).map { "Channel $it" }, keys.midiChannel,
+                      { KaiaStore.editKeys("midiChannel" to it) }, Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+        }
+    }) { KButton("Close", close) }
 }
 
 private class FlashState {

@@ -1,5 +1,8 @@
 package io.github.singularity098.kaia.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -128,6 +131,7 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
     var favOnly by view::favOnly
     var tiles by remember { mutableStateOf(KaiaStore.setting("libraryView", "list") == "tiles") }
     var choosingFolder by remember { mutableStateOf(false) }
+    var managingFolders by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var favVersion by remember { mutableStateOf(0) }
     val expanded = view.expanded
@@ -146,8 +150,9 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
             Box {
                 SmallIcon(Icons.Default.MoreVert, "More") { menuOpen = true }
                 KMenu(menuOpen, { menuOpen = false }) {
-                    KMenuItem("Choose library folder…") { menuOpen = false; choosingFolder = true }
-                    KMenuItem("Rescan", enabled = status.root.isNotEmpty()) { menuOpen = false; Native.rescanLibrary() }
+                    KMenuItem("Add library folder…") { menuOpen = false; choosingFolder = true }
+                    KMenuItem("Library folders (${status.roots.size})…", enabled = status.roots.isNotEmpty()) { menuOpen = false; managingFolders = true }
+                    KMenuItem("Rescan", enabled = status.roots.isNotEmpty()) { menuOpen = false; Native.rescanLibrary() }
                     KMenuItem("Collapse all") { menuOpen = false; expanded.clear() }
                     if (tiles) for (n in 2..4) KMenuItem("$n columns", selected = KaiaStore.setting("libraryColumns", "3") == "$n") {
                         menuOpen = false; KaiaStore.setSetting("libraryColumns", "$n"); favVersion++
@@ -156,17 +161,18 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
             }
         }
         val line = when {
-            status.root.isEmpty() -> ""
+            status.roots.isEmpty() -> ""
             status.scanning -> status.status
-            else -> "${status.packs} packs · ${status.programs} programs · ${status.samples} samples"
+            else -> (if (status.roots.size > 1) "${status.roots.size} folders · " else "") +
+                    "${status.packs} packs · ${status.programs} programs · ${status.samples} samples"
         }
         if (line.isNotEmpty()) KText(line, Modifier.padding(vertical = 6.dp), style = Kaia.type.small, color = c.textDim)
 
-        if (status.root.isEmpty()) {
+        if (status.roots.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                KText("Choose the folder that holds your MPC expansions, programs and samples.", color = c.textDim, maxLines = 3, align = TextAlign.Center)
+                KText("Add the folders that hold your MPC expansions, programs and samples (as many as you like).", color = c.textDim, maxLines = 3, align = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
-                KButton("Choose library folder", { choosingFolder = true }, selected = true)
+                KButton("Add library folder", { choosingFolder = true }, selected = true)
                 KText("Kaia only reads it: nothing in your library is ever changed.", Modifier.padding(top = 12.dp), style = Kaia.type.small, color = c.textDim, maxLines = 2)
             }
         } else if (query.isNotBlank() || favOnly) {
@@ -222,10 +228,35 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
         }
     }
 
-    if (choosingFolder) FilePickerDialog("Library folder", true, status.root.ifEmpty { KaiaStore.defaultLibraryFolder().absolutePath },
+    if (choosingFolder) FilePickerDialog("Add a library folder", true,
+                                         status.roots.lastOrNull()?.let { java.io.File(it).parent } ?: KaiaStore.defaultLibraryFolder().absolutePath,
                                          { choosingFolder = false }) { picked ->
         choosingFolder = false
-        picked.firstOrNull()?.let { Native.setLibraryRoot(it.absolutePath) }
+        picked.firstOrNull()?.let { Native.addLibraryRoot(it.absolutePath) }
+    }
+    if (managingFolders) LibraryFoldersDialog(status.roots, { managingFolders = false }) { managingFolders = false; choosingFolder = true }
+}
+
+/** The library folders: remove one, or add another (Kaia only reads them) */
+@Composable
+private fun LibraryFoldersDialog(roots: List<String>, onDismiss: () -> Unit, onAdd: () -> Unit) {
+    val c = Kaia.colors
+    KDialog(onDismiss, "Library folders", {
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            KText("Packs from every folder are listed together. Kaia only reads them.", style = Kaia.type.small, color = c.textDim,
+                  maxLines = 3, modifier = Modifier.padding(bottom = 8.dp))
+            for (r in roots) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val missing = !java.io.File(r).isDirectory
+                    KText(r + if (missing) "  (not found)" else "", Modifier.weight(1f), style = Kaia.type.small,
+                          color = if (missing) c.error else c.text, maxLines = 3)
+                    KButton("Remove", { Native.removeLibraryRoot(r) }, compact = true)
+                }
+            }
+        }
+    }) {
+        KButton("Add folder…", onAdd)
+        KButton("Done", onDismiss, selected = true)
     }
 }
 
@@ -367,6 +398,14 @@ private fun ProgramRow(item: LibraryItem, open: Boolean, showPack: Boolean, onTo
         SmallIcon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, "Favourite", if (fav) c.accent else c.textDim) {
             fav = Native.toggleFavourite(item.key); onFav()
         }
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            SmallIcon(Icons.Default.MoreVert, "More") { menu = true }
+            KMenu(menu, { menu = false }) {
+                KMenuItem("Load program") { menu = false; onLoad() }
+                KMenuItem("Play in Keys mode (keygroup programs)") { menu = false; KaiaStore.instrumentProgram(item.ref) }
+            }
+        }
     }
 }
 
@@ -397,6 +436,7 @@ private fun ProgramPads(location: String) {
                 KMenu(menu, { menu = false }) {
                     KMenuItem("Play") { menu = false; Native.previewProgramPad(location, p.index) }
                     KMenuItem("Put on pad ${padLabel(target)}") { menu = false; KaiaStore.importPad(target, location, p.index) }
+                    KMenuItem("Play in Keys mode") { menu = false; KaiaStore.instrumentFromProgramPad(location, p.index) }
                 }
             }
         }
@@ -430,6 +470,7 @@ private fun SampleRow(item: LibraryItem, showPack: Boolean = false, onFav: () ->
             KMenuItem("Play") { menu = false; Native.previewSample(item.ref) }
             KMenuItem("Put on pad ${padLabel(target)}") { menu = false; KaiaStore.assignSamples(target, listOf(item.ref)) }
             KMenuItem("Add as layer of ${padLabel(target)}") { menu = false; KaiaStore.assignSamples(target, listOf(item.ref), mode = 1) }
+            KMenuItem("Play in Keys mode") { menu = false; KaiaStore.instrumentFromSample(item.ref) }
         }
     }
 }

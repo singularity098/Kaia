@@ -259,6 +259,7 @@ KAIA_JNI (jstring, stateJson) (JNIEnv* env, jclass)               { return jjson
 KAIA_JNI (jstring, loopJson) (JNIEnv* env, jclass)                { return jjson (env, json::loop (proc().getLoop())); }
 KAIA_JNI (jstring, modulesJson) (JNIEnv* env, jclass)             { return jjson (env, json::drumModules()); }
 KAIA_JNI (jstring, templatesJson) (JNIEnv* env, jclass)           { return jjson (env, json::loopTemplates()); }
+KAIA_JNI (jstring, keysJson) (JNIEnv* env, jclass)                { return jjson (env, json::keys (proc())); }
 
 KAIA_JNI (jbyteArray, packImage) (JNIEnv* env, jclass)
 {
@@ -285,12 +286,13 @@ KAIA_JNI (jfloatArray, layerOverview) (JNIEnv* env, jclass, jint padIndex, jint 
 
 // Per-frame values for the UI. ints: [0] voices, [1] last input note (sequence << 8 | note),
 // [2] its velocity, [3] playing pattern (-1 stopped), [4] sounding preview id, [5] loading,
-// [6] last hit pad (sequence << 8 | pad), [7] loop playing, [8..135] voices per pad, [136..263] hits per pad.
+// [6] last hit pad (sequence << 8 | pad), [7] loop playing, [8..135] voices per pad, [136..263] hits per pad,
+// [264..391] instrument voices per MIDI note, [392..519] instrument notes played per MIDI note (Keys mode).
 // floats: [0] loop position (ticks), [1] loop tempo, [2] load progress, [3] master dB
 KAIA_JNI (void, poll) (JNIEnv* env, jclass, jintArray ints, jfloatArray floats)
 {
     auto& e = proc().getEngine();
-    jint iv[8 + 2 * kMaxPads];
+    jint iv[8 + 2 * kMaxPads + 2 * 128];
     iv[0] = e.getActiveVoiceCount();
     iv[1] = (jint) e.getLastInputNote();
     iv[2] = e.getLastInputVelocity();
@@ -304,7 +306,13 @@ KAIA_JNI (void, poll) (JNIEnv* env, jclass, jintArray ints, jfloatArray floats)
         iv[8 + p] = e.getPadVoiceCount (p);
         iv[8 + kMaxPads + p] = (jint) e.getPadHitCount (p);
     }
-    env->SetIntArrayRegion (ints, 0, juce::jmin ((jsize) (8 + 2 * kMaxPads), env->GetArrayLength (ints)), iv);
+    // Keys mode: per MIDI note
+    for (int n = 0; n < 128; ++n)
+    {
+        iv[8 + 2 * kMaxPads + n] = e.getKeyVoiceCount (n);
+        iv[8 + 2 * kMaxPads + 128 + n] = (jint) e.getKeyHitCount (n);
+    }
+    env->SetIntArrayRegion (ints, 0, juce::jmin ((jsize) (8 + 2 * kMaxPads + 256), env->GetArrayLength (ints)), iv);
 
     jfloat fv[4] = { e.getLoopPosition(), (float) proc().getLoopBpm(), proc().getLoadProgress(), proc().getMasterVolumeDb() };
     env->SetFloatArrayRegion (floats, 0, juce::jmin ((jsize) 4, env->GetArrayLength (floats)), fv);
@@ -329,6 +337,62 @@ KAIA_JNI (void, padUp) (JNIEnv*, jclass, jint padIndex)
     auto note = auditionNoteFor (kit.pads[(size_t) padIndex]);
     if (note >= 0)
         proc().getEngine().auditionNoteOff (note);
+}
+
+//==============================================================================
+// Keys mode
+KAIA_JNI (void, keyDown) (JNIEnv*, jclass, jint note, jint velocity)  { proc().playKey (juce::jlimit (0, 127, (int) note), juce::jlimit (1, 127, (int) velocity)); }
+KAIA_JNI (void, keyUp) (JNIEnv*, jclass, jint note)                   { proc().releaseKey (juce::jlimit (0, 127, (int) note)); }
+KAIA_JNI (void, setKeysMode) (JNIEnv*, jclass, jboolean on)           { proc().setKeysMode (on); }
+KAIA_JNI (void, clearInstrument) (JNIEnv*, jclass)                    { proc().clearInstrument(); }
+
+KAIA_JNI (void, editKeys) (JNIEnv* env, jclass, jstring patch)
+{
+    auto v = parse (env, patch);
+    auto k = proc().getKeys();
+    json::applyKeysPatch (k, v);
+    proc().setKeys (k);
+}
+
+namespace
+{
+    juce::String padTitle (const Pad& pad, int index)
+    {
+        if (pad.name.isNotEmpty() && ! pad.isKeygroup())
+            return pad.name;
+        for (auto& l : pad.layers)
+            if (l.hasSample())
+                return l.name.isNotEmpty() ? l.name : l.sample.displayName();
+        return padName (index);
+    }
+}
+
+KAIA_JNI (void, instrumentFromPad) (JNIEnv*, jclass, jint padIndex)
+{
+    auto& kit = proc().getKit();
+    if (padIndex >= 0 && padIndex < (int) kit.pads.size())
+        proc().setInstrumentFromPad (kit.pads[(size_t) padIndex], padTitle (kit.pads[(size_t) padIndex], padIndex));
+}
+
+KAIA_JNI (void, instrumentFromSample) (JNIEnv* env, jclass, jstring ref)
+{
+    proc().setInstrumentFromSample (SampleRef::fromString (str (env, ref)));
+}
+
+KAIA_JNI (jboolean, instrumentFromProgramPad) (JNIEnv* env, jclass, jstring location, jint sourcePad)
+{
+    auto loc = str (env, location);
+    auto kit = programKit (loc);
+    if (kit == nullptr || sourcePad < 0 || sourcePad >= (int) kit->pads.size())
+        return false;
+    proc().setInstrumentFromPad (kit->pads[(size_t) sourcePad],
+                                 ProgramLocation::fromString (loc).displayName() + " " + padTitle (kit->pads[(size_t) sourcePad], sourcePad));
+    return true;
+}
+
+KAIA_JNI (void, instrumentProgram) (JNIEnv* env, jclass, jstring location)
+{
+    proc().loadInstrumentProgram (ProgramLocation::fromString (str (env, location)));
 }
 
 KAIA_JNI (void, select) (JNIEnv*, jclass, jint pad, jint bank)
@@ -643,6 +707,10 @@ KAIA_JNI (jstring, libraryStatus) (JNIEnv* env, jclass)
     auto& lib = *session->library;
     auto o = new juce::DynamicObject();
     o->setProperty ("root", lib.getRoot().getFullPathName());
+    juce::Array<juce::var> roots;
+    for (auto& r : lib.getRoots())
+        roots.add (r.getFullPathName());
+    o->setProperty ("roots", roots);
     o->setProperty ("scanning", lib.isScanning());
     o->setProperty ("status", lib.getStatus());
     if (auto index = lib.getIndex())
@@ -655,6 +723,8 @@ KAIA_JNI (jstring, libraryStatus) (JNIEnv* env, jclass)
 }
 
 KAIA_JNI (void, setLibraryRoot) (JNIEnv* env, jclass, jstring path)   { session->library->setRoot (juce::File (str (env, path))); }
+KAIA_JNI (void, addLibraryRoot) (JNIEnv* env, jclass, jstring path)   { session->library->addRoot (juce::File (str (env, path))); }
+KAIA_JNI (void, removeLibraryRoot) (JNIEnv* env, jclass, jstring path){ session->library->removeRoot (juce::File (str (env, path))); }
 KAIA_JNI (void, rescanLibrary) (JNIEnv*, jclass)                      { session->library->rescan(); }
 KAIA_JNI (void, ensureLibraryScanned) (JNIEnv*, jclass)               { session->library->ensureScanned(); }
 

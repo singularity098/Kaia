@@ -262,7 +262,12 @@ braces on their own line).
   the instrument's `<Kit>` inside (`cachedKeysXml` for host threads), samples reloaded synchronously
   in `setStateInformation`; not in presets, kept across kit loads. Drops on the pads in Keys mode
   (library sample/pad, audio file) set the instrument; the library's sample, pad and program menus
-  have *Play in Keys mode*. The loop doesn't record or play the instrument yet. Not on Android yet.
+  have *Play in Keys mode*. The loop doesn't record or play the instrument yet. Android: `json::keys` /
+  `applyKeysPatch` (JsonBridge), JNI `keysJson`, `keyDown/keyUp`, `setKeysMode`, `editKeys`, `instrumentFrom*`,
+  `instrumentProgram`, `clearInstrument`; `KaiaStore.keys` (`KeysInfo`); poll ints 264..391 / 392..519 =
+  `getKeyVoiceCount` / `getKeyHitCount` per note; `PadGrid.kt`: `KeysBar` replaces the bank row, `KeyCell`,
+  `TouchTracker` plays `keys.notes` (each finger keeps the note it started, so octave changes don't hang
+  notes), `KeysMenuHost` (sound, volume, ring out, MIDI channel).
 * Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: long press > *Clone another
   pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
   `copyPadKeepingNotes` (Kit.h, also used by Copy/Paste): layers and every setting, the target keeps
@@ -473,7 +478,7 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
 * The session (`getStateInformation`) is saved to `files/kaia/session.kaiastate` on pause and
   restored at start on a background thread (like a host). Storage: `MANAGE_EXTERNAL_STORAGE`, so
   the library, Files tab and kits use plain paths (Kaia still never writes outside its folder).
-* Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), Keys mode (not wired to the Compose UI yet; the processor has it), MIDI file drag
+* Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), MIDI file drag
   (Share instead), pad on/off (owner's request: it's for e-drum MIDI; `KaiaStore.refreshAll()`
   switches pads saved off by a desktop session back on, `Native.enableAllPads`). The pad grid fills its space (pads up to
   1.5x as tall as wide). Loop tab: top bar (play, BPM, patterns; on phones the patterns get their
@@ -506,11 +511,12 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
 * Drum-module maps: only the TD-10 has been tried with real hardware (by the owner).
 * Library: several root folders (owner's request, 2026-12-13): `LibraryService::getRoots/setRoots/addRoot/
   removeRoot`, settings `libraryFolders` (one path per line; `libraryFolder` keeps the first, read when
-  `libraryFolders` is missing, and `setRoot` replaces them all, as Android's "Use as library folder"
+  `libraryFolders` is missing, and `setRoot` replaces them all, as the JNI `setLibraryRoot`
   does); `Library::scan (roots, ...)` walks each (skipping one inside another) into one index, the cache
   stores `<Root path>` children (old caches' `root` attribute still reads). Desktop: *Folders...* (library
-  header, Settings) opens a menu: each folder (remove, show) and *Add folder...*. Android still picks one
-  folder. Packs from all folders are listed together at the top level (presets under a heading above them);
+  header, Settings) opens a menu: each folder (remove, show) and *Add folder...*. Android: the Library
+  menu's *Add library folder…* / *Library folders* dialog and the Files tab's *Add to library folders*
+  (JNI `addLibraryRoot`/`removeLibraryRoot`; `libraryStatus` lists `roots`). Packs from all folders are listed together at the top level (presets under a heading above them);
   opening a pack opens its Programs and Samples groups. Program pads are parsed on the message
   thread when expanded. The list starts fully collapsed ("My presets" too; result headings open);
   Expand/Collapse all opens packs (not programs) / closes everything but a pack's group headings.

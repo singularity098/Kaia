@@ -93,8 +93,17 @@ sources), with a native Jetpack Compose interface:
   grid with the arrows above the pad names (a bar at a time) or tap/drag the bar strip next to them,
   which shows every bar of the pattern, its hits and the part on screen.
 * The Loop tab's *Drag MIDI* becomes *Share MIDI*: send a pattern as a MIDI file to another app.
-* Not on Android: the 16 aux outputs (everything plays through the device's output), DAW sync,
-  Keys mode (not yet) and the pad on/off switches (for filtering an e-drum kit's MIDI; the pads take
+* **Keys mode**: the *Keys* button next to the banks turns the pads into an instrument, as on the
+  desktop: the bar above the pads picks the sound, key, scale and octave (on phones in two rows). Tap the
+  sound (or long-press a pad) for its menu: the selected pad, another pad of the kit or a sample, plus
+  volume, *Let notes ring out* and a MIDI channel for a keyboard. *Play in Keys mode* is also in the
+  Library's sample, program-pad and program menus and in the Files tab (samples, keygroup programs).
+  Several fingers play chords; the drums (and the loop) keep playing underneath.
+* **Library folders**: the Library's menu (⋮) has *Add library folder…* and *Library folders* (remove
+  one); packs from every folder are listed together. In the Files tab a folder's menu has *Add to
+  library folders*.
+* Not on Android: the 16 aux outputs (everything plays through the device's output), DAW sync
+  and the pad on/off switches (for filtering an e-drum kit's MIDI; the pads take
   their space).
 * Everything else (formats, drum module maps, presets, favourites, themes, the library and Files
   tab) works as on the desktop. The kit, loop and settings are kept between sessions.

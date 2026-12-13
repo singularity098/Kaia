@@ -36,6 +36,8 @@ object KaiaStore {
         private set
     var loop by mutableStateOf(LoopInfo())
         private set
+    var keys by mutableStateOf(KeysInfo())
+        private set
     var packImage by mutableStateOf<ImageBitmap?>(null)
         private set
     private var packImageKey = ""
@@ -111,6 +113,11 @@ object KaiaStore {
         kit = KitInfo.from(Json.obj(Native.kitJson()))
         refreshState()
         refreshLoop()
+        refreshKeys()
+    }
+
+    fun refreshKeys() {
+        keys = KeysInfo.from(Json.obj(Native.keysJson()))
     }
 
     fun refreshState() {
@@ -237,6 +244,16 @@ object KaiaStore {
     /** "" = Kaia's own folder (files/kaia/beats) */
     fun setBeatsFolder(path: String) = setSetting("beatsFolder", path)
 
+    // --- Keys mode ---
+    fun setKeysMode(on: Boolean) { Native.setKeysMode(on); refreshKeys() }
+    fun editKeys(vararg patch: Pair<String, Any?>) { Native.editKeys(Json.patch(*patch)); refreshKeys() }
+    /** The instrument loads in the background (refreshed by the change message); Keys mode turns on */
+    fun instrumentFromPad(pad: Int) { Native.instrumentFromPad(pad); setKeysMode(true) }
+    fun instrumentFromSample(ref: String) { Native.instrumentFromSample(ref); setKeysMode(true) }
+    fun instrumentFromProgramPad(location: String, pad: Int) { if (Native.instrumentFromProgramPad(location, pad)) setKeysMode(true) }
+    fun instrumentProgram(location: String) { Native.instrumentProgram(location); setKeysMode(true) }
+    fun clearInstrument() { Native.clearInstrument(); refreshKeys() }
+
     // --- Library ---
     fun libraryStatus(): LibraryStatus = Json.libraryStatus(Native.libraryStatus())
     fun libraryPacks(): List<LibraryPackInfo> = Json.libraryPacks(Native.libraryPacks())
@@ -253,7 +270,7 @@ object KaiaStore {
 /** Values that change while sound plays: read every frame, cheap to compare. */
 @Stable
 class LiveState {
-    private val ints = IntArray(8 + 256)
+    private val ints = IntArray(8 + 256 + 256)
     private val floats = FloatArray(4)
 
     var voices by mutableIntStateOf(0); private set
@@ -270,6 +287,9 @@ class LiveState {
     /** Per pad: voices sounding / hits so far (the pad flashes when its hit count changes). */
     val padVoices = Array(128) { mutableIntStateOf(0) }
     val padHits = Array(128) { mutableIntStateOf(0) }
+    /** Keys mode, per MIDI note: instrument voices sounding / notes played */
+    val keyVoices = Array(128) { mutableIntStateOf(0) }
+    val keyHits = Array(128) { mutableIntStateOf(0) }
 
     private var lastActivity = 0L
 
@@ -289,6 +309,10 @@ class LiveState {
             if (padVoices[p].intValue != v) padVoices[p].intValue = v
             val h = ints[136 + p]
             if (padHits[p].intValue != h) { padHits[p].intValue = h; lastActivity = nanos }
+            val kv = ints[264 + p]
+            if (keyVoices[p].intValue != kv) keyVoices[p].intValue = kv
+            val kh = ints[392 + p]
+            if (keyHits[p].intValue != kh) { keyHits[p].intValue = kh; lastActivity = nanos }
         }
         loopPosition = floats[0]
         loopTempo = floats[1]

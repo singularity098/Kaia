@@ -46,6 +46,7 @@ object Native {
     @JvmStatic external fun loopJson(): String
     @JvmStatic external fun modulesJson(): String
     @JvmStatic external fun templatesJson(): String
+    @JvmStatic external fun keysJson(): String
     @JvmStatic external fun packImage(): ByteArray?
     @JvmStatic external fun layerOverview(pad: Int, layer: Int): FloatArray?
     @JvmStatic external fun poll(ints: IntArray, floats: FloatArray)
@@ -53,6 +54,18 @@ object Native {
     @JvmStatic external fun padDown(pad: Int, velocity: Int)
     @JvmStatic external fun padUp(pad: Int)
     @JvmStatic external fun select(pad: Int, bank: Int)
+
+    // Keys mode: the pads play the instrument (notes are MIDI notes)
+    @JvmStatic external fun keyDown(note: Int, velocity: Int)
+    @JvmStatic external fun keyUp(note: Int)
+    @JvmStatic external fun setKeysMode(on: Boolean)
+    @JvmStatic external fun editKeys(patch: String)
+    @JvmStatic external fun instrumentFromPad(pad: Int)
+    @JvmStatic external fun instrumentFromSample(ref: String)
+    @JvmStatic external fun instrumentFromProgramPad(location: String, sourcePad: Int): Boolean
+    /** A keygroup program (a drum program is refused with a status message) */
+    @JvmStatic external fun instrumentProgram(location: String)
+    @JvmStatic external fun clearInstrument()
     @JvmStatic external fun editPad(pad: Int, patch: String)
     /** Copies pad `source` (layers and settings) onto `target`, keeping the target's note. */
     @JvmStatic external fun clonePad(target: Int, source: Int)
@@ -117,7 +130,10 @@ object Native {
     @JvmStatic external fun setSetting(key: String, value: String)
 
     @JvmStatic external fun libraryStatus(): String
+    /** Replaces every library folder with this one */
     @JvmStatic external fun setLibraryRoot(path: String)
+    @JvmStatic external fun addLibraryRoot(path: String)
+    @JvmStatic external fun removeLibraryRoot(path: String)
     @JvmStatic external fun rescanLibrary()
     @JvmStatic external fun ensureLibraryScanned()
     @JvmStatic external fun libraryPacks(): String
