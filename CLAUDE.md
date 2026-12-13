@@ -469,6 +469,8 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   don't skip pads; the selection stays on the landing pad). No long press on the pads (owner's
   request, 2026-12-13: a held pad may be sustaining a note): the pad menu (`PadMenu`) opens from the
   ⋮ button at the end of the bank bar, for the selected pad; Keys mode's menu from its sound button.
+  Bank buttons share the bar's width but stay at least 44dp wide (room for the letter); when eight
+  don't fit they scroll sideways (selected bank kept in view), while Keys and ⋮ always show.
   Layout: wide (>= 600dp and landscape) = desktop layout; else bottom nav.
   The Library tab keeps its view (search, open packs, tile pack, scroll positions) in `LibraryView`, a
   process-wide object, so switching tabs or layouts returns to it.

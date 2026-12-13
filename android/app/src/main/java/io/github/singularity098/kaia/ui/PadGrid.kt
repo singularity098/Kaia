@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -69,16 +72,40 @@ fun BankBar(modifier: Modifier = Modifier) {
         KeysBar(modifier)
         return
     }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (b in 0 until 8) {
-            KButton(('A' + b).toString(), { KaiaStore.selectBank(b) }, Modifier.weight(1f),
-                    selected = state.selectedBank == b, compact = true, enabled = b < numBanks)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The banks share what Keys and the menu button leave; each is at least kMinBankWidth wide,
+        // and when eight of those don't fit they scroll sideways (Keys and the menu always show).
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val gap = 6.dp
+            val fitted = (maxWidth - gap * 7) / 8
+            val bankWidth = if (fitted > kMinBankWidth) fitted else kMinBankWidth
+            val scroll = rememberScrollState()
+            val density = LocalDensity.current
+            LaunchedEffect(state.selectedBank, bankWidth, maxWidth) {
+                // keep the selected bank in view
+                with(density) {
+                    val left = ((bankWidth + gap) * state.selectedBank).roundToPx()
+                    val right = left + bankWidth.roundToPx()
+                    val view = maxWidth.roundToPx()
+                    if (left < scroll.value) scroll.animateScrollTo(left)
+                    else if (right > scroll.value + view) scroll.animateScrollTo(right - view)
+                }
+            }
+            Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (b in 0 until 8) {
+                    KButton(('A' + b).toString(), { KaiaStore.selectBank(b) }, Modifier.width(bankWidth),
+                            selected = state.selectedBank == b, compact = true, enabled = b < numBanks)
+                }
+            }
         }
         KButton("Keys", { KaiaStore.setKeysMode(true) }, compact = true)
         KButton("", { if (state.selectedPad in kit.pads.indices) PadMenu.open(state.selectedPad) }, compact = true,
                 icon = Icons.Default.MoreVert, enabled = state.selectedPad in kit.pads.indices)
     }
 }
+
+/** The narrowest a bank button gets before the banks scroll: room for its letter */
+private val kMinBankWidth = 44.dp
 
 /**
  * Keys mode's bar: the instrument (tap for its menu), key, scale, octave, and Keys to go back to the
