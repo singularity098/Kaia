@@ -2,6 +2,7 @@
 
 #include "../Model/Kit.h"
 #include "../Model/TriggerMap.h"
+#include "../Model/Keys.h"
 #include "SampleData.h"
 #include <map>
 
@@ -56,6 +57,7 @@ struct PadRT
     bool keygroup = false;
     bool keyTrack = false;
     int  rootNote = 60;
+    int  noteLow = 0, noteHigh = 127;   // instrument zones: the keys they play
 };
 
 struct KitRuntime
@@ -73,6 +75,12 @@ struct KitRuntime
     double tuneSemis = 0.0;
     float  pitchBendRange = 2.0f;
 
+    // Keys mode's instrument: zones played by note (pads in Keys mode, MIDI on its channel)
+    std::vector<PadRT> instrument;
+    float  instrumentGain = 1.0f;
+    double instrumentTune = 0.0;
+    int    instrumentChannel = 0;     // MIDI channel that plays it, 0 = none
+
     std::vector<SampleDataPtr> keepAlive;
 };
 
@@ -87,9 +95,17 @@ struct PreviewSound
 // triggers: how incoming MIDI notes reach the pads (nullptr = the program's own note map).
 // playLoops: honour sample/layer loops on note-on pads (otherwise every sample plays once).
 // disabledPads: pads switched off (bit = pad index) stay silent; ignored by keygroup programs.
+// instrument: Keys mode's sound (nullptr = none).
+struct InstrumentSound
+{
+    const Kit* kit = nullptr;         // zones with key ranges (a keygroup program or instrumentFromPad)
+    const SampleMap* samples = nullptr;
+    Keys keys;
+};
 std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* samples,
                                           const TriggerMap* triggers = nullptr, const PreviewSound* preview = nullptr,
-                                          bool playLoops = true, const PadMask& disabledPads = {});
+                                          bool playLoops = true, const PadMask& disabledPads = {},
+                                          const InstrumentSound* instrument = nullptr);
 
 // The MIDI note that plays each pad (kMaxPads entries, -1 = none): the note the Loop tab sends and
 // exports, so a recorded or dragged clip plays the same pads again. With a drum map, the note that

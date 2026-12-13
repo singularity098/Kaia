@@ -36,6 +36,11 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        if (grid.processor.isKeysMode())
+        {
+            paintKey (g);
+            return;
+        }
         paintPad (g);
 
         // Disabled pads stay visible (and editable) but greyed out
@@ -52,6 +57,62 @@ public:
         {
             auto icon = juce::Rectangle<float> (20.0f, 20.0f).withCentre ({ r.getCentreX(), r.getBottom() - 16.0f });
             drawPowerSymbol (g, icon, 5.5f, ! disabled);
+        }
+    }
+
+    // The note of this pad in Keys mode, -1 if none
+    int keyNote() const     { return grid.processor.getKeys().noteForSlot (slotInBank); }
+
+    void paintKey (juce::Graphics& g)
+    {
+        auto& keys = grid.processor.getKeys();
+        auto note = keyNote();
+        auto hasSound = grid.processor.hasInstrument();
+        auto root = note >= 0 && keys.isRoot (note);
+        auto r = getLocalBounds().toFloat().reduced (3.0f);
+
+        g.setColour (hasSound && note >= 0 ? Colours::padLoaded : Colours::padEmpty);
+        g.fillRoundedRectangle (r, 6.0f);
+        fillPadTint (g, r, 6.0f, hasSound);
+        if (root)
+        {
+            // Roots stand out, so the scale's octaves can be found at a glance
+            setInk (g, r, Colours::gradient ? 0.16f : 0.14f);
+            g.fillRoundedRectangle (r, 6.0f);
+        }
+        if (flash > 0.01f)
+        {
+            g.setColour (Colours::accent.withAlpha ((Colours::gradient ? 0.32f : 0.55f) * flash));
+            g.fillRoundedRectangle (r, 6.0f);
+        }
+        if (voices > 0)
+        {
+            auto bar = r.withTop (r.getBottom() - 3.0f).reduced (8.0f, 0.0f);
+            setInk (g, bar, 0.9f);
+            g.fillRoundedRectangle (bar, 1.5f);
+        }
+        g.setColour (Colours::outline);
+        g.drawRoundedRectangle (r, 6.0f, 1.0f);
+        if (note < 0)
+            return;
+
+        // Scale degree top left (not in the chromatic scale), the note in the middle
+        auto inner = r.reduced (8.0f, 6.0f).toNearestInt();
+        auto degree = keys.scale == 0 ? 0 : keys.degreeOf (note);
+        g.setFont (uiFont (11.5f, true));
+        g.setColour (Colours::textDim);
+        if (degree > 0)
+            g.drawText (juce::String (degree), inner.removeFromTop (14), juce::Justification::topLeft);
+
+        auto noteText = juce::MidiMessage::getMidiNoteName (note, true, true, 3);
+        g.setFont (uiFont (juce::jlimit (14.0f, 26.0f, (float) getHeight() * 0.2f), root));
+        auto area = getLocalBounds().reduced (6);
+        if (root && hasSound)
+            drawInkText (g, noteText, area, juce::Justification::centred);
+        else
+        {
+            g.setColour (hasSound ? Colours::text : Colours::textDim);
+            g.drawText (noteText, area, juce::Justification::centred);
         }
     }
 
@@ -199,6 +260,20 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        // Keys mode: the pad plays its note of the scale; right-click picks the sound
+        if (grid.processor.isKeysMode())
+        {
+            if (e.mods.isPopupMenu())
+            {
+                grid.showSoundMenu();
+                return;
+            }
+            playingKey = keyNote();
+            if (playingKey >= 0)
+                grid.processor.playKey (playingKey, velocityAt (e.y));
+            return;
+        }
+
         // On/off mode: a tap switches the pad instead of playing it
         if (grid.switchMode && ! e.mods.isPopupMenu())
         {
@@ -225,10 +300,14 @@ public:
         if (auditionNote < 0)
             return;
 
-        // Velocity from where the pad is hit: top = hardest
-        auto y = 1.0f - juce::jlimit (0.0f, 1.0f, (float) e.y / (float) juce::jmax (1, getHeight()));
-        auto velocity = juce::jlimit (1, 127, (int) std::round (40.0f + y * 87.0f));
-        grid.processor.getEngine().auditionNoteOn (auditionNote, velocity);
+        grid.processor.getEngine().auditionNoteOn (auditionNote, velocityAt (e.y));
+    }
+
+    // Velocity from where the pad is hit: top = hardest
+    int velocityAt (int y) const
+    {
+        auto h = 1.0f - juce::jlimit (0.0f, 1.0f, (float) y / (float) juce::jmax (1, getHeight()));
+        return juce::jlimit (1, 127, (int) std::round (40.0f + h * 87.0f));
     }
 
     void mouseUp (const juce::MouseEvent&) override
@@ -236,6 +315,9 @@ public:
         if (auditionNote >= 0)
             grid.processor.getEngine().auditionNoteOff (auditionNote);
         auditionNote = -1;
+        if (playingKey >= 0)
+            grid.processor.releaseKey (playingKey);
+        playingKey = -1;
     }
 
     // Samples and pads dragged from the library. Shift adds a layer instead of replacing.
@@ -256,6 +338,7 @@ private:
     PadGrid& grid;
     int slotInBank;
     int auditionNote = -1;
+    int playingKey = -1;
 };
 
 // The on/off mode button (above pad 16) and the row switches: a power symbol in a small box.
@@ -324,8 +407,81 @@ PadGrid::PadGrid (KaiaProcessor& p) : processor (p)
         addChildComponent (t);
     }
 
+    // Keys mode
+    keysButton.setClickingTogglesState (false);
+    keysButton.setTooltip ("Keys mode: the pads play an instrument (a sample, a pad or a keygroup program) in a key and scale, "
+                           "over the drums and the loop. Right-click a pad in Keys mode to pick the sound.");
+    keysButton.onClick = [this] { processor.setKeysMode (! processor.isKeysMode()); };
+    addAndMakeVisible (keysButton);
+
+    soundButton.setTooltip ("The instrument the pads play: a pad of this kit, a sample or a keygroup program. "
+                            "You can also drag a sample or pad from the Library or Files onto the pads.");
+    soundButton.onClick = [this] { showSoundMenu(); };
+    addChildComponent (soundButton);
+
+    for (int k = 0; k < 12; ++k)
+        rootBox.addItem (keyName (k), k + 1);
+    rootBox.setTooltip ("Key: the note pad 1 plays");
+    rootBox.onChange = [this]
+    {
+        auto keys = processor.getKeys();
+        keys.root = juce::jmax (0, rootBox.getSelectedId() - 1);
+        processor.setKeys (keys);
+    };
+    addChildComponent (rootBox);
+
+    for (size_t i = 0; i < scales().size(); ++i)
+        scaleBox.addItem (scales()[i].name, (int) i + 1);
+    scaleBox.setTooltip ("Scale: the pads climb it from pad 1, row by row");
+    scaleBox.onChange = [this]
+    {
+        auto keys = processor.getKeys();
+        keys.scale = juce::jmax (0, scaleBox.getSelectedId() - 1);
+        processor.setKeys (keys);
+    };
+    addChildComponent (scaleBox);
+
+    auto stepOctave = [this] (int delta)
+    {
+        auto keys = processor.getKeys();
+        keys.octave = juce::jlimit (Keys::kMinOctave, Keys::kMaxOctave, keys.octave + delta);
+        processor.setKeys (keys);
+    };
+    octaveDown.setTooltip ("Octave down");
+    octaveDown.onClick = [stepOctave] { stepOctave (-1); };
+    octaveUp.setTooltip ("Octave up");
+    octaveUp.onClick = [stepOctave] { stepOctave (1); };
+    octaveLabel.setJustificationType (juce::Justification::centred);
+    octaveLabel.setFont (uiFont (12.0f));
+    octaveLabel.setColour (juce::Label::textColourId, Colours::text);
+    octaveLabel.setTooltip ("Octave of pad 1");
+    addChildComponent (octaveDown);
+    addChildComponent (octaveUp);
+    addChildComponent (octaveLabel);
+
+    keysVolume.setSliderStyle (juce::Slider::LinearBar);
+    keysVolume.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 0, 0);
+    keysVolume.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    keysVolume.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    keysVolume.setColour (juce::Slider::textBoxTextColourId, Colours::text);
+    keysVolume.setRange (-30.0, 6.0, 0.5);
+    keysVolume.textFromValueFunction = [] (double v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; };
+    keysVolume.valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("-+.0123456789").getDoubleValue(); };
+    keysVolume.setMouseDragSensitivity (300);
+    keysVolume.setDoubleClickReturnValue (true, 0.0);
+    keysVolume.setTooltip ("Instrument volume (against the drums)");
+    keysVolume.onValueChange = [this]
+    {
+        auto keys = processor.getKeys();
+        keys.volumeDb = (float) keysVolume.getValue();
+        processor.setKeys (keys);
+    };
+    addChildComponent (keysVolume);
+
     for (int i = 0; i < kMaxPads; ++i)
         lastHits[(size_t) i] = processor.getEngine().getPadHitCount (i);
+    for (int n = 0; n < 128; ++n)
+        lastKeyHits[(size_t) n] = processor.getEngine().getKeyHitCount (n);
 
     refresh();
     startTimerHz (30);
@@ -353,10 +509,11 @@ void PadGrid::refresh()
     auto banks = numBanks();
     processor.selectedBank = juce::jlimit (0, banks - 1, processor.selectedBank);
 
+    auto keysMode = processor.isKeysMode();
     for (int b = 0; b < kNumBanks; ++b)
     {
         auto* btn = bankButtons[b];
-        btn->setVisible (b < banks);
+        btn->setVisible (b < banks && ! keysMode);
         btn->setToggleState (b == processor.selectedBank, juce::dontSendNotification);
 
         bool hasSamples = false;
@@ -371,14 +528,14 @@ void PadGrid::refresh()
         pad->padIndex = processor.selectedBank * kPadsPerBank + i;
         pad->selected = pad->padIndex == processor.selectedPad;
         pad->dropTarget = pad->padIndex == dropHighlight;
-        pad->setVisible (pad->padIndex < (int) kit.pads.size() || ! kit.isKeygroupProgram);
+        pad->setVisible (keysMode || pad->padIndex < (int) kit.pads.size() || ! kit.isKeygroupProgram);
         pad->repaint();
     }
 
-    // Keygroup programs have no drum pads to switch off
-    if (kit.isKeygroupProgram)
+    // Keygroup programs have no drum pads to switch off; Keys mode plays notes
+    if (kit.isKeygroupProgram || keysMode)
         switchMode = false;
-    switchButton->setVisible (! kit.isKeygroupProgram);
+    switchButton->setVisible (! kit.isKeygroupProgram && ! keysMode);
     switchButton->setTooltip (switchMode ? "Done switching pads on and off: the pads play again"
                                          : "Switch pads on or off: then tap pads (or a row's switch) to turn them off or on, in every bank. "
                                            "Pads that are off stay silent; kept when you load other programs, saved with the project.");
@@ -387,12 +544,109 @@ void PadGrid::refresh()
     for (int row = 0; row < (int) rowToggles.size(); ++row)
     {
         auto* t = rowToggles[row];
-        t->setVisible (switchMode);
+        t->setVisible (switchMode && ! keysMode);
         t->setTooltip ((processor.isRowDisabled (row) ? "Switch on pads " : "Switch off pads ")
                        + padName (bank + row * 4) + "-" + padName (bank + row * 4 + 3) + " (this row in every bank)");
         t->repaint();
     }
+
+    // Keys mode's bar
+    auto& keys = processor.getKeys();
+    keysButton.setToggleState (keysMode, juce::dontSendNotification);
+    for (juce::Component* c : { (juce::Component*) &soundButton, (juce::Component*) &rootBox, (juce::Component*) &scaleBox,
+                                (juce::Component*) &octaveDown, (juce::Component*) &octaveUp, (juce::Component*) &octaveLabel })
+        c->setVisible (keysMode);
+    soundButton.setButtonText (processor.hasInstrument() ? processor.getInstrument().name : juce::String ("Choose sound..."));
+    soundButton.setColour (juce::TextButton::textColourOffId, processor.hasInstrument() ? Colours::text : Colours::accent);
+    rootBox.setSelectedId (keys.root + 1, juce::dontSendNotification);
+    scaleBox.setSelectedId (keys.scale + 1, juce::dontSendNotification);
+    octaveLabel.setText ("Oct " + juce::String (keys.octave), juce::dontSendNotification);
+    octaveDown.setEnabled (keys.octave > Keys::kMinOctave);
+    octaveUp.setEnabled (keys.octave < Keys::kMaxOctave);
+    keysVolume.setValue (keys.volumeDb, juce::dontSendNotification);
     resized();
+}
+
+void PadGrid::showSoundMenu()
+{
+    auto& kit = processor.getKit();
+    auto& keys = processor.getKeys();
+
+    // Every loaded pad of the kit, by bank
+    juce::PopupMenu padsMenu;
+    auto padLabel = [&kit] (int i)
+    {
+        auto& p = kit.pads[(size_t) i];
+        auto name = p.name.isNotEmpty() && ! p.isKeygroup() ? p.name : p.layers.front().name.trim();
+        if (name.isEmpty())
+            name = p.layers.front().sample.displayName();
+        return name;
+    };
+    for (int b = 0; b < kNumBanks; ++b)
+    {
+        juce::PopupMenu bankMenu;
+        for (int i = b * kPadsPerBank; i < (b + 1) * kPadsPerBank && i < (int) kit.pads.size(); ++i)
+            if (kit.pads[(size_t) i].hasAnySample())
+                bankMenu.addItem (1000 + i, (kit.pads[(size_t) i].isKeygroup() ? "KG " + juce::String (i + 1) : padName (i)) + "   " + padLabel (i));
+        if (bankMenu.getNumItems() > 0)
+            padsMenu.addSubMenu ("Bank " + juce::String::charToString ((juce::juce_wchar) ('A' + b)), bankMenu);
+    }
+
+    juce::PopupMenu m;
+    m.addSectionHeader ("Instrument");
+    auto selected = processor.selectedPad;
+    auto selectedOk = selected >= 0 && selected < (int) kit.pads.size() && kit.pads[(size_t) selected].hasAnySample();
+    m.addItem (1, "Selected pad" + (selectedOk ? " (" + padName (selected) + "  " + padLabel (selected) + ")" : juce::String()), selectedOk);
+    m.addSubMenu ("A pad of this kit", padsMenu, padsMenu.getNumItems() > 0);
+    m.addItem (2, "Load keygroup program...", onChooseInstrumentProgram != nullptr);
+    m.addItem (-1, "Or drag a sample or pad from the Library or Files onto the pads", false);
+    m.addItem (3, "Remove the instrument", processor.hasInstrument());
+    m.addSeparator();
+    m.addItem (4, "Let notes ring out (don't stop when released)", true, keys.ringOut);
+
+    juce::PopupMenu channelMenu;
+    channelMenu.addItem (100, "Off", true, keys.midiChannel == 0);
+    for (int c = 1; c <= 16; ++c)
+        channelMenu.addItem (100 + c, "Channel " + juce::String (c), true, keys.midiChannel == c);
+    m.addSubMenu ("MIDI input" + (keys.midiChannel > 0 ? ": channel " + juce::String (keys.midiChannel) : juce::String (": off")), channelMenu);
+
+    juce::PopupMenu outputMenu;
+    outputMenu.addItem (200, "Main", true, keys.output == 0);
+    for (int o = 1; o <= kNumAuxOutputs; ++o)
+        outputMenu.addItem (200 + o, "Aux " + juce::String (o), true, keys.output == o);
+    m.addSubMenu ("Output: " + (keys.output == 0 ? juce::String ("Main") : "Aux " + juce::String (keys.output)), outputMenu);
+
+    juce::Component::SafePointer<PadGrid> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (soundButton.isVisible() ? (juce::Component*) &soundButton : this),
+                     [safe] (int r)
+    {
+        if (safe == nullptr || r == 0)
+            return;
+        auto& p = safe->processor;
+        auto& k = p.getKit();
+        auto newKeys = p.getKeys();
+        auto padTitle = [&k] (int i)
+        {
+            auto& pad = k.pads[(size_t) i];
+            auto name = pad.name.isNotEmpty() && ! pad.isKeygroup() ? pad.name : pad.layers.front().name.trim();
+            return name.isNotEmpty() ? name : pad.layers.front().sample.displayName();
+        };
+        if (r == 1 && p.selectedPad >= 0 && p.selectedPad < (int) k.pads.size())
+            p.setInstrumentFromPad (k.pads[(size_t) p.selectedPad], padTitle (p.selectedPad));
+        else if (r >= 1000 && r < 1000 + (int) k.pads.size())
+            p.setInstrumentFromPad (k.pads[(size_t) (r - 1000)], padTitle (r - 1000));
+        else if (r == 2 && safe->onChooseInstrumentProgram)
+            safe->onChooseInstrumentProgram();
+        else if (r == 3)
+            p.clearInstrument();
+        else if (r == 4)
+            newKeys.ringOut = ! newKeys.ringOut;
+        else if (r >= 100 && r <= 116)
+            newKeys.midiChannel = r - 100;
+        else if (r >= 200 && r <= 200 + kNumAuxOutputs)
+            newKeys.output = r - 200;
+        p.setKeys (newKeys);
+    });
 }
 
 void PadGrid::setSwitchMode (bool shouldSwitch)
@@ -439,6 +693,12 @@ void PadGrid::resized()
     // Bank buttons line up with the pads; the on/off mode button sits above pad 16
     bankRow.setLeft (grid.getX());
     bankRow.setRight (grid.getRight());
+    keysButton.setBounds (bankRow.removeFromRight (50).reduced (2, 0));
+    bankRow.removeFromRight (2);
+    if (processor.isKeysMode())
+        layoutKeysBar (bankRow);
+    else
+        keysVolume.setVisible (false);
     switchButton->setBounds (bankRow.removeFromRight (30).reduced (2, 0));
     bankRow.removeFromRight (4);
     auto banks = numBanks();
@@ -459,6 +719,26 @@ void PadGrid::resized()
     }
 }
 
+void PadGrid::layoutKeysBar (juce::Rectangle<int> row)
+{
+    // Sound (takes what's left), key, scale, octave, volume (when there's room)
+    auto showVolume = row.getWidth() >= 400;
+    keysVolume.setVisible (showVolume && processor.isKeysMode());
+    if (showVolume)
+    {
+        keysVolume.setBounds (row.removeFromRight (64).reduced (2, 1));
+        row.removeFromRight (2);
+    }
+    octaveUp.setBounds (row.removeFromRight (24).reduced (1, 0));
+    octaveLabel.setBounds (row.removeFromRight (42));
+    octaveDown.setBounds (row.removeFromRight (24).reduced (1, 0));
+    row.removeFromRight (4);
+    scaleBox.setBounds (row.removeFromRight (juce::jlimit (80, 124, row.getWidth() / 3)).reduced (2, 1));
+    rootBox.setBounds (row.removeFromRight (52).reduced (2, 1));
+    row.removeFromRight (2);
+    soundButton.setBounds (row.reduced (2, 0));
+}
+
 void PadGrid::paint (juce::Graphics&) {}
 
 void PadGrid::timerCallback()
@@ -473,6 +753,42 @@ void PadGrid::timerCallback()
         for (auto* p : pads)
             p->repaint();
     }
+    if (processor.isKeysMode())
+    {
+        auto& keys = processor.getKeys();
+        for (int i = 0; i < kPadsPerBank; ++i)
+        {
+            auto* p = pads[i];
+            auto note = keys.noteForSlot (i);
+            auto hits = engine.getKeyHitCount (note);
+            auto voices = note >= 0 ? engine.getKeyVoiceCount (note) : 0;
+            bool dirty = false;
+            if (note >= 0 && hits != lastKeyHits[(size_t) note])
+            {
+                lastKeyHits[(size_t) note] = hits;
+                p->flash = 1.0f;
+                dirty = true;
+            }
+            else if (p->flash > 0.0f)
+            {
+                p->flash = p->flash < 0.02f ? 0.0f : p->flash * 0.78f;
+                dirty = true;
+            }
+            if (voices != p->voices)
+            {
+                p->voices = voices;
+                dirty = true;
+            }
+            if (dirty)
+                p->repaint();
+        }
+        for (int n = 0; n < 128; ++n)
+            lastKeyHits[(size_t) n] = engine.getKeyHitCount (n);
+        for (int i = 0; i < kMaxPads; ++i)
+            lastHits[(size_t) i] = engine.getPadHitCount (i);
+        return;
+    }
+
     for (auto* p : pads)
     {
         auto idx = p->padIndex;

@@ -42,6 +42,8 @@ Source/
   Model/Loop                the Loop tab: 8 patterns (bars + hits (tick, pad, velocity) at kLoopPpq = 48 per
                             quarter), shared time signature, grid (1/4..1/32, triplets), swing, sync/BPM,
                             output (pads / MIDI); XML for the state; makeLoopMidiFile (SMF for dragging)
+  Model/Keys                Keys mode: scales (names stored: never rename), Keys settings (root, scale, octave
+                            of pad 1, MIDI channel, output, volume, ring out; noteForSlot), instrumentFromPad
   Model/LoopTemplates       template beats (kick/snare/closed hat as step strings), findDrumPads (by name,
                             GM note, then A01-A03), applyLoopTemplate; LoopBeats (the user's saved beats,
                             "My beats": <name>.mid files, see "My beats" below)
@@ -98,6 +100,7 @@ Tests/
                             folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>;
                             KAIA_SNAPSHOT_DISABLED_PADS=<indices> switches pad positions off,
                             KAIA_SNAPSHOT_PAD_SWITCH=1 adds pads-switch.png (on/off mode);
+                            keys.png: Keys mode over the playing loop;
                             KAIA_SNAPSHOT_THEMES=1 adds the editor in every theme, plain and with the pad
                             tint: theme-NN-<name>[-tint].png)
   Fuzz/                     libFuzzer targets (KAIA_BUILD_FUZZERS, clang): Xpm, Pgm, Snd, Audio, Xpn;
@@ -239,6 +242,27 @@ braces on their own line).
   cache, so synced files appear at once. Files are size-capped (4 MB), the meta event's text goes
   through `bytesToText`; delete only removes beat files (`isBeatFile`) inside the folder. In narrow layouts the Time/Grid captions are
   hidden to leave room for both buttons.
+* Keys mode (owner's request, 2026-12-13; like an MPC's pad perform notes): the *Keys* button right
+  of the bank buttons (`KaiaProcessor::setKeysMode`, saved with the project) makes the 16 pads play
+  the *instrument* at `Keys::noteForSlot (slot)`: the scale from the root in octave `octave` (C3 = 60),
+  pad 1 bottom-left, row by row. The bank row becomes the keys bar (sound menu, root, scale, octave,
+  volume when there's room). The instrument is a second `Kit` of the instance (`instrument` +
+  `instrumentSamples`, keygroup zones): a keygroup program (`loadInstrumentProgram`) or one zone over
+  every key made from a pad/sample (`instrumentFromPad`: key tracking, root 60 unless the layer or
+  sample has one, chokes/routing dropped, release >= 60 ms). A pad of this kit shares its decoded
+  samples; anything else is reloaded on the loader thread with its own `instrumentGeneration`.
+  `buildRuntime (..., &InstrumentSound)` puts the zones in `KitRuntime::instrument` (trigger NoteOn,
+  loops played whatever `playLoops` says; `Keys::ringOut` = OneShot, no loops), its gain (program
+  volume + `Keys::volumeDb`), the output and `instrumentChannel`. Engine: UI keys come through the
+  UI FIFO (`keyNoteOn/Off`), MIDI on `instrumentChannel` (0 = off) goes to the instrument instead of
+  the drums (chromatic, not MIDI-learned); voices carry `instrument = true` (padIndex
+  `kInstrumentPad`), which drum mute groups/targets and drum note-offs skip; zones with `mono` cut
+  each other; pitch bend applies (keygroup voices). Feedback per note: `getKeyHitCount`,
+  `getKeyVoiceCount`. State: `<Keys root scale octave midiChannel output volumeDb ringOut mode>` with
+  the instrument's `<Kit>` inside (`cachedKeysXml` for host threads), samples reloaded synchronously
+  in `setStateInformation`; not in presets, kept across kit loads. Drops on the pads in Keys mode
+  (library sample/pad, audio file) set the instrument; the library's sample, pad and program menus
+  have *Play in Keys mode*. The loop doesn't record or play the instrument yet. Not on Android yet.
 * Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: long press > *Clone another
   pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
   `copyPadKeepingNotes` (Kit.h, also used by Copy/Paste): layers and every setting, the target keeps
@@ -449,7 +473,7 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
 * The session (`getStateInformation`) is saved to `files/kaia/session.kaiastate` on pause and
   restored at start on a background thread (like a host). Storage: `MANAGE_EXTERNAL_STORAGE`, so
   the library, Files tab and kits use plain paths (Kaia still never writes outside its folder).
-* Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), MIDI file drag
+* Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), Keys mode (not wired to the Compose UI yet; the processor has it), MIDI file drag
   (Share instead), pad on/off (owner's request: it's for e-drum MIDI; `KaiaStore.refreshAll()`
   switches pads saved off by a desktop session back on, `Native.enableAllPads`). The pad grid fills its space (pads up to
   1.5x as tall as wide). Loop tab: top bar (play, BPM, patterns; on phones the patterns get their
@@ -471,6 +495,8 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
 * XPM drum programs saved by real MPC 2.x/3.x software haven't been tested yet (only synthetic
   files and an MPC 2.1 keygroup template). Envelope time curves and mute/simult targets are the
   least certain mappings.
+* Keys mode: the loop doesn't record or play the instrument (patterns hold pad hits only); no
+  chord modes, note repeat or per-instrument editing (the instrument keeps its source pad's settings).
 * Loop tab: `.mid` grooves import only through My beats (the beats folder), one pattern each; no pattern chaining/song mode, no MIDI-triggered pattern switches, time signature and
   swing shared by all patterns, MIDI out channel fixed at 10. Synced playback was checked with
   synthetic host positions only; dragging MIDI into DAWs (X11 file drag) not yet tried in a host.

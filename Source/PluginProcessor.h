@@ -132,6 +132,21 @@ public:
     // The tempo the loop plays at: the host's while synced to it, else its own
     double getLoopBpm() const noexcept;
 
+    // Keys mode: the pads play an instrument in a key and scale over the drum kit (and the loop).
+    // The instrument is instance state like the loop: saved with the project, kept across kit loads.
+    const Keys& getKeys() const noexcept                { return keys; }
+    void setKeys (const Keys& newKeys);
+    const Kit& getInstrument() const noexcept           { return instrument; }
+    bool hasInstrument() const noexcept                 { return ! instrument.pads.empty(); }
+    void setInstrumentFromPad (const Pad& pad, const juce::String& name);   // a copy: later kit edits don't change it
+    void setInstrumentFromSample (const SampleRef& ref);
+    void loadInstrumentProgram (const ProgramLocation& location);           // a keygroup program
+    void clearInstrument();
+    bool isKeysMode() const noexcept                    { return keysMode; }
+    void setKeysMode (bool shouldPlayKeys);
+    void playKey (int note, int velocity)               { engine.keyNoteOn (note, velocity); }
+    void releaseKey (int note)                          { engine.keyNoteOff (note); }
+
     // MIDI Learn: the next note-on from the host is assigned to the pad
     void startMidiLearn (int padIndex);
     void cancelMidiLearn();
@@ -165,6 +180,9 @@ private:
     void saveTriggerMapAsDefault();
     void setPreview (std::unique_ptr<PreviewSound> sound);
     void applyLoop();
+    void applyInstrument (Kit newInstrument, SampleMap newSamples);
+    void updateKeysCache();
+    InstrumentSound instrumentSound() const             { return { &instrument, &instrumentSamples, keys }; }
     void applyLoadResult (LoadResult result, bool keepPrograms);
     void setStatus (const juce::String& message, bool isError);
     void enqueueJob (std::function<void()> job);
@@ -188,8 +206,13 @@ private:
     SampleMap samples;
     TriggerMap triggers;
     Loop loop;
+    Keys keys;
+    Kit instrument;                         // no pads = no instrument
+    SampleMap instrumentSamples;
+    bool keysMode = false;
+    std::atomic<juce::uint32> instrumentGeneration { 0 };
     bool playLoops = false;
-    std::atomic<int> disabledSlots { 0 };   // atomic: getStateInformation may run on a host thread   // atomic: getStateInformation may run on a host thread
+    std::atomic<int> disabledSlots { 0 };   // atomic: getStateInformation may run on a host thread
     std::array<std::vector<int>, 128> inputTable;   // triggers resolved against the kit (for the UI)
 
     std::unique_ptr<PreviewSound> preview;
@@ -220,6 +243,7 @@ private:
     juce::String cachedKitXml;     // for hosts that save state off the message thread
     juce::String cachedTriggerXml;
     juce::String cachedLoopXml;
+    juce::String cachedKeysXml;
     bool stateDirty = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KaiaProcessor)

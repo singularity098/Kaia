@@ -11,6 +11,7 @@
 #include "Engine/SamplerEngine.h"
 #include "Engine/KitRuntime.h"
 #include "Model/TriggerMap.h"
+#include "Model/Keys.h"
 #include "Model/LoopTemplates.h"
 #include "Model/UserFiles.h"
 #include "Formats/Library.h"
@@ -2487,6 +2488,173 @@ static void writeFuzzCorpus (const juce::File& root)
     std::cout << "fuzz corpus written to " << root.getFullPathName() << "\n";
 }
 
+//==============================================================================
+// Renders one block-sized chunk with a single MIDI message on a given channel
+static Render renderWithMessage (SamplerEngine& engine, const juce::MidiMessage& m, double seconds)
+{
+    Render r;
+    const int block = 256;
+    r.numSamples = (int) (seconds * 44100.0);
+    r.ch.assign (SamplerEngine::kNumOutputs * 2, std::vector<float> ((size_t) r.numSamples + (size_t) block, 0.0f));
+    juce::MidiBuffer midi;
+    OutputBus outs[SamplerEngine::kNumOutputs];
+    for (int pos = 0; pos < r.numSamples; pos += block)
+    {
+        auto n = juce::jmin (block, r.numSamples - pos);
+        midi.clear();
+        if (pos == 0)
+            midi.addEvent (m, 0);
+        for (int o = 0; o < SamplerEngine::kNumOutputs; ++o)
+            outs[o] = { r.get (o, 0) + pos, r.get (o, 1) + pos };
+        engine.process (outs, n, midi);
+    }
+    return r;
+}
+
+static void testKeys()
+{
+    SECTION ("Keys mode");
+    Keys keys;
+    CHECK (juce::String (scales()[(size_t) keys.scale].name) == "Minor" && keys.root == 0 && keys.octave == 3, "default: C minor, pad 1 = C3");
+    CHECK (keys.noteForSlot (0) == 60 && keys.noteForSlot (1) == 62 && keys.noteForSlot (2) == 63 && keys.noteForSlot (6) == 70
+            && keys.noteForSlot (7) == 72 && keys.noteForSlot (15) == 86, "minor scale climbs the pads row by row");
+    keys.scale = findScale ("Chromatic");
+    keys.root = 9;
+    keys.octave = 1;
+    CHECK (keys.noteForSlot (0) == 45 && keys.noteForSlot (15) == 60, "chromatic from A1: 16 semitones");
+    keys.scale = findScale ("minor pentatonic");
+    keys.root = 0;
+    keys.octave = 3;
+    CHECK (keys.noteForSlot (5) == 72 && keys.noteForSlot (1) == 63, "pentatonic: 5 notes per octave");
+    CHECK (keys.degreeOf (67) == 4 && keys.degreeOf (61) == 0 && keys.isRoot (48) && ! keys.isRoot (50), "scale degrees and roots");
+    keys.octave = Keys::kMaxOctave;
+    CHECK (keys.noteForSlot (15) == -1 && keys.noteForSlot (0) == 120, "notes past 127 are left out");
+    CHECK (keyName (1) == "C#" && keyName (11) == "B", "key names");
+
+    keys = {};
+    keys.root = 2; keys.scale = findScale ("Dorian"); keys.octave = 1; keys.midiChannel = 5; keys.output = 3; keys.volumeDb = -4.5f; keys.ringOut = true;
+    CHECK (Keys::fromXml (*keys.toXml()) == keys, "Keys settings survive the state XML");
+    auto bad = keys.toXml();
+    bad->setAttribute ("scale", "Nonsense");
+    bad->setAttribute ("octave", 99);
+    auto fixed = Keys::fromXml (*bad);
+    CHECK (fixed.scale == Keys::kDefaultScale && fixed.octave == Keys::kMaxOctave, "unknown scales and wild octaves fall back");
+
+    // A drum kit (A01 200 Hz) plus an instrument made from a 220 Hz pad
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    addTonePad (kit, samples, 0, 200.0, 1.0);
+    addTonePad (kit, samples, 1, 220.0, 2.0);
+    auto instrument = instrumentFromPad (kit.pads[1], "tone");
+    CHECK (instrument.isKeygroupProgram && instrument.pads.size() == 1 && instrument.pads[0].noteLow == 0
+            && instrument.pads[0].noteHigh == 127 && instrument.pads[0].keyTrack, "a pad becomes one zone over every key");
+
+    Keys k;
+    InstrumentSound sound { &instrument, &samples, k };
+    auto rt = buildRuntime (kit, &samples, nullptr, nullptr, false, {}, &sound);
+    CHECK (rt->instrument.size() == 1 && rt->instrument[0].trigger == TriggerMode::NoteOn, "held notes: note-on zones");
+    CHECK (rt->padsForNote[(size_t) kit.pads[1].note].size() == 1, "the drum kit is untouched");
+
+    SamplerEngine engine;
+    engine.prepare (44100.0);
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, {}, &sound));
+    engine.keyNoteOn (72, 110);
+    auto out = render (engine, {}, 0.3, 44100.0);
+    CHECK (std::abs (freqAt (out, 1000) - 440.0) < 4, "key C4 plays the pad an octave up (root C3)");
+    CHECK (engine.getKeyHitCount (72) == 1 && engine.getKeyVoiceCount (72) == 1, "per-key feedback");
+    engine.keyNoteOff (72);
+    out = render (engine, {}, 0.3, 44100.0);
+    CHECK (rms (out.get (0, 0), 6000, 4000) < 1.0e-5, "letting go of the key stops the note");
+    reset (engine);
+
+    engine.keyNoteOn (67, 110);
+    out = render (engine, {}, 0.2, 44100.0);
+    CHECK (std::abs (freqAt (out, 1000) - 220.0 * std::pow (2.0, 7.0 / 12.0)) < 4, "G3 plays a fifth up");
+    reset (engine);
+
+    // Drums and keys together: a drum hit doesn't choke the instrument, a drum note-off doesn't release it
+    kit.pads[0].muteTargets = { 64, -1, -1, -1 };
+    kit.pads[0].muteGroup = 1;
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, {}, &sound));
+    engine.keyNoteOn (64, 110);
+    out = render (engine, { { 2000, kit.pads[0].note, 120 }, { 4000, 64, 0 } }, 0.4, 44100.0);
+    CHECK (engine.getKeyVoiceCount (64) == 1, "drum mute targets and note-offs leave the instrument alone");
+    CHECK (rms (out.get (0, 0), 8000, 4000) > 0.05, "drums and keys sound together");
+    engine.keyNoteOff (64);
+    reset (engine);
+
+    // Ring out: notes play to their end
+    k.ringOut = true;
+    sound.keys = k;
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, {}, &sound));
+    engine.keyNoteOn (60, 110);
+    render (engine, {}, 0.05, 44100.0);
+    engine.keyNoteOff (60);
+    out = render (engine, {}, 0.3, 44100.0);
+    CHECK (rms (out.get (0, 0), 6000, 4000) > 0.05, "ring out: a released note keeps playing");
+    reset (engine);
+
+    // The MIDI channel plays the instrument chromatically; other channels play the drums
+    k.ringOut = false;
+    k.midiChannel = 2;
+    sound.keys = k;
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, {}, &sound));
+    auto drumHits = engine.getPadHitCount (0);
+    out = renderWithMessage (engine, juce::MidiMessage::noteOn (2, kit.pads[0].note, (juce::uint8) 100), 0.2);
+    CHECK (std::abs (freqAt (out, 1000) - 220.0 * std::pow (2.0, (kit.pads[0].note - 60) / 12.0)) < 4, "notes on the Keys channel play the instrument");
+    CHECK (engine.getPadHitCount (0) == drumHits, "...and not the drum pad");
+    renderWithMessage (engine, juce::MidiMessage::noteOff (2, kit.pads[0].note), 0.2);
+    reset (engine);
+    out = renderWithMessage (engine, juce::MidiMessage::noteOn (1, kit.pads[0].note, (juce::uint8) 100), 0.2);
+    CHECK (std::abs (freqAt (out, 1000) - 200.0) < 3 && engine.getPadHitCount (0) == drumHits + 1, "other channels still play the drums");
+    reset (engine);
+
+    // Output and volume
+    k.midiChannel = 0;
+    k.output = 2;
+    k.volumeDb = -6.0f;
+    sound.keys = k;
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, {}, &sound));
+    engine.keyNoteOn (60, 127);
+    out = render (engine, {}, 0.2, 44100.0);
+    CHECK (rms (out.get (0, 0), 2000, 4000) < 1.0e-6 && std::abs (rms (out.get (2, 0), 2000, 4000) - 0.5 / std::sqrt (2.0) * 0.501) < 0.01,
+           "the instrument plays on its output at its volume");
+    engine.keyNoteOff (60);
+    reset (engine);
+
+    // A keygroup program: each key plays its own zone
+    Kit kg;
+    kg.isKeygroupProgram = true;
+    kg.pads.resize (2);
+    addTonePad (kg, samples, 0, 100.0, 1.0);
+    addTonePad (kg, samples, 1, 300.0, 1.0);
+    kg.pads[0].noteLow = 0;  kg.pads[0].noteHigh = 59;  kg.pads[0].keyTrack = true; kg.pads[0].rootNote = 48;
+    kg.pads[1].noteLow = 60; kg.pads[1].noteHigh = 127; kg.pads[1].keyTrack = true; kg.pads[1].rootNote = 72;
+    k = {};
+    InstrumentSound kgSound { &kg, &samples, k };
+    engine.setRuntime (buildRuntime (kit, &samples, nullptr, nullptr, false, {}, &kgSound));
+    engine.keyNoteOn (72, 100);
+    out = render (engine, {}, 0.2, 44100.0);
+    CHECK (std::abs (freqAt (out, 1000) - 300.0) < 4, "keygroup instrument: the upper zone at its root");
+    engine.keyNoteOff (72);
+    reset (engine);
+    engine.keyNoteOn (36, 100);
+    out = render (engine, {}, 0.2, 44100.0);
+    CHECK (std::abs (freqAt (out, 1000) - 50.0) < 3, "keygroup instrument: the lower zone an octave below its root");
+    engine.keyNoteOff (36);
+    reset (engine);
+
+    // Playing keys never allocates on the audio thread
+    trackedAllocations = 0;
+    for (int n = 0; n < 16; ++n)
+        engine.keyNoteOn (48 + n, 100);
+    render (engine, { { 100, kit.pads[0].note, 100 } }, 0.3, 44100.0, 128, true);
+    for (int n = 0; n < 16; ++n)
+        engine.keyNoteOff (48 + n);
+    render (engine, {}, 0.1, 44100.0, 128, true);
+    CHECK (trackedAllocations.load() == 0, "keys don't allocate on the audio thread");
+}
+
 int main (int argc, char** argv)
 {
     juce::File realData;
@@ -2528,6 +2696,7 @@ int main (int argc, char** argv)
     testPreview();
     testDisabledPads();
     testClonePad();
+    testKeys();
     testLoop();
     testLoopFeatures();
     testLibrary();

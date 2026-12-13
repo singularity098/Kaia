@@ -180,6 +180,40 @@ int main (int argc, char** argv)
     click ("Loop");
     pump (700);
     save (*editor, outDir.getChildFile ("loop.png"));
+
+    // Keys mode over the playing loop (keys.png): a pad of the kit as the instrument (one named like
+    // a bass or a tonal sound if there is one), in D minor, a chord held
+    {
+        auto& kit = processor.getKit();
+        int source = -1;
+        for (int i = 0; i < (int) kit.pads.size() && source < 0; ++i)
+            for (auto word : { "bass", "808", "tom", "synth", "key", "pluck" })
+                if (kit.pads[(size_t) i].hasAnySample()
+                     && (kit.pads[(size_t) i].name + " " + (kit.pads[(size_t) i].layers.empty() ? juce::String() : kit.pads[(size_t) i].layers.front().name))
+                            .containsIgnoreCase (word))
+                    source = i;
+        if (source < 0)
+            source = processor.selectedPad;
+        if (source >= 0 && source < (int) kit.pads.size() && kit.pads[(size_t) source].hasAnySample())
+        {
+            auto& pad = kit.pads[(size_t) source];
+            processor.setInstrumentFromPad (pad, pad.name.isNotEmpty() ? pad.name : pad.layers.front().name);
+            auto keys = processor.getKeys();
+            keys.root = 2;
+            keys.scale = findScale ("Minor");
+            processor.setKeys (keys);
+            processor.setKeysMode (true);
+            pump (300);
+            for (auto slot : { 0, 2, 4 })
+                processor.playKey (keys.noteForSlot (slot), 100);
+            pump (500);
+            save (*editor, outDir.getChildFile ("keys.png"));
+            for (auto slot : { 0, 2, 4 })
+                processor.releaseKey (keys.noteForSlot (slot));
+            processor.setKeysMode (false);
+            pump (200);
+        }
+    }
     processor.setLoopPlaying (false);
 
     // Program browser view

@@ -150,7 +150,7 @@ std::vector<int> padOutputNotes (const Kit& kit, const TriggerMap* triggers)
 }
 
 std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* samples, const TriggerMap* triggers, const PreviewSound* preview,
-                                          bool playLoops, const PadMask& disabledPads)
+                                          bool playLoops, const PadMask& disabledPads, const InstrumentSound* instrument)
 {
     auto rt = std::make_unique<KitRuntime>();
     rt->gain = (float) dbToGain (kit.volumeDb);
@@ -224,6 +224,32 @@ std::unique_ptr<KitRuntime> buildRuntime (const Kit& kit, const SampleMap* sampl
         pad.muteGroup = 0;
         buildPad (pad, rt->preview, &preview->samples, true, false, rt->keepAlive);
         rt->previewId = preview->id;
+    }
+
+    if (instrument != nullptr && instrument->kit != nullptr && instrument->samples != nullptr)
+    {
+        // Held notes stop when let go (and play their loops: the playLoops setting is for drum hits);
+        // ring out = every note plays to its end
+        auto& keys = instrument->keys;
+        for (auto& src : instrument->kit->pads)
+        {
+            if (! src.isKeygroup() || src.noteLow > src.noteHigh)
+                continue;
+            auto zone = src;
+            zone.trigger = keys.ringOut ? TriggerMode::OneShot : TriggerMode::NoteOn;
+            zone.output = keys.output;
+            zone.muteGroup = 0;
+            PadRT dst;
+            buildPad (zone, dst, instrument->samples, ! src.mute, ! keys.ringOut, rt->keepAlive);
+            if (dst.numLayers == 0)
+                continue;
+            dst.noteLow = juce::jlimit (0, 127, src.noteLow);
+            dst.noteHigh = juce::jlimit (0, 127, src.noteHigh);
+            rt->instrument.push_back (dst);
+        }
+        rt->instrumentGain = (float) dbToGain (instrument->kit->volumeDb + keys.volumeDb);
+        rt->instrumentTune = instrument->kit->tuneSemis;
+        rt->instrumentChannel = keys.midiChannel;
     }
 
     return rt;

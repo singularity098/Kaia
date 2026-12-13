@@ -115,6 +115,7 @@ KaiaProcessor::KaiaProcessor()
     loader = std::make_unique<LoaderThread>();
     rebuildRuntime();
     applyLoop();
+    updateKeysCache();
     setStatus ("Open an MPC program (.xpm, .pgm), expansion (.xpn) or a folder of samples.", false);
     startTimerHz (10);
 }
@@ -345,10 +346,144 @@ void KaiaProcessor::applyLoop()
 
 void KaiaProcessor::rebuildRuntime()
 {
-    engine.setRuntime (buildRuntime (kit, &samples, &triggers, preview.get(), playLoops, getDisabledPads()));
+    auto inst = instrumentSound();
+    engine.setRuntime (buildRuntime (kit, &samples, &triggers, preview.get(), playLoops, getDisabledPads(), &inst));
     inputTable = triggers.resolve (kit);
     stateDirty = true;
     sendChangeMessage();
+}
+
+//==============================================================================
+void KaiaProcessor::updateKeysCache()
+{
+    auto xml = keys.toXml();
+    xml->setAttribute ("mode", keysMode);
+    if (hasInstrument())
+        xml->addChildElement (instrument.toXml().release());
+    auto text = xml->toString();
+    const juce::ScopedLock sl (stateLock);
+    cachedKeysXml = text;
+}
+
+void KaiaProcessor::setKeys (const Keys& newKeys)
+{
+    if (newKeys == keys)
+        return;
+    keys = newKeys;
+    updateKeysCache();
+    rebuildRuntime();
+}
+
+void KaiaProcessor::setKeysMode (bool shouldPlayKeys)
+{
+    if (keysMode == shouldPlayKeys)
+        return;
+    keysMode = shouldPlayKeys;
+    updateKeysCache();
+    stateDirty = true;
+    sendChangeMessage();
+}
+
+void KaiaProcessor::applyInstrument (Kit newInstrument, SampleMap newSamples)
+{
+    instrument = std::move (newInstrument);
+    instrumentSamples = std::move (newSamples);
+    updateKeysCache();
+    rebuildRuntime();
+}
+
+void KaiaProcessor::setInstrumentFromPad (const Pad& pad, const juce::String& name)
+{
+    if (! pad.hasAnySample())
+    {
+        setStatus ("That pad has no sound to play in Keys mode.", true);
+        return;
+    }
+
+    auto made = instrumentFromPad (pad, name);
+    auto generation = ++instrumentGeneration;
+
+    // A pad of this kit: its samples are already decoded
+    SampleMap shared;
+    bool complete = true;
+    for (auto& l : made.pads.front().layers)
+    {
+        if (! l.enabled || ! l.hasSample() || l.missing)
+            continue;
+        auto it = samples.find (l.sample.toString());
+        if (it == samples.end() || it->second == nullptr)
+            complete = false;
+        else
+            shared[it->first] = it->second;
+    }
+    if (complete)
+    {
+        applyInstrument (std::move (made), std::move (shared));
+        setStatus ("Keys mode plays \"" + name + "\".", false);
+        return;
+    }
+
+    setStatus ("Loading \"" + name + "\" for Keys mode...", false);
+    enqueueJob ([this, made, generation, name]
+    {
+        auto result = KitLoader::reloadKit (made, [this, generation] (float) { return instrumentGeneration.load() == generation; });
+        postToMessageThread ([this, result = std::move (result), generation, name]() mutable
+        {
+            if (instrumentGeneration.load() != generation)
+                return;
+            if (! result.ok || result.samples.empty())
+            {
+                setStatus (result.error.isNotEmpty() ? result.error : "Can't load \"" + name + "\" for Keys mode.", true);
+                return;
+            }
+            applyInstrument (std::move (result.kit), std::move (result.samples));
+            setStatus ("Keys mode plays \"" + name + "\".", false);
+        });
+    });
+}
+
+void KaiaProcessor::setInstrumentFromSample (const SampleRef& ref)
+{
+    Pad pad;
+    Layer layer;
+    layer.sample = ref;
+    layer.name = ref.displayName();
+    pad.layers.push_back (layer);
+    setInstrumentFromPad (pad, ref.displayName());
+}
+
+void KaiaProcessor::loadInstrumentProgram (const ProgramLocation& location)
+{
+    auto generation = ++instrumentGeneration;
+    setStatus ("Loading the instrument...", false);
+    enqueueJob ([this, location, generation]
+    {
+        auto result = KitLoader::loadProgram (location, [this, generation] (float) { return instrumentGeneration.load() == generation; });
+        postToMessageThread ([this, result = std::move (result), generation]() mutable
+        {
+            if (instrumentGeneration.load() != generation)
+                return;
+            if (! result.ok)
+            {
+                setStatus (result.error, true);
+                return;
+            }
+            if (! result.kit.isKeygroupProgram)
+            {
+                setStatus ("\"" + result.kit.name + "\" is a drum program: play one of its pads or samples in Keys mode instead.", true);
+                return;
+            }
+            auto name = result.kit.name;
+            applyInstrument (std::move (result.kit), std::move (result.samples));
+            setStatus ("Keys mode plays \"" + name + "\".", false);
+        });
+    });
+}
+
+void KaiaProcessor::clearInstrument()
+{
+    ++instrumentGeneration;
+    applyInstrument ({}, {});
 }
 
 //==============================================================================
@@ -1086,6 +1221,16 @@ void KaiaProcessor::getStateInformation (juce::MemoryBlock& destData)
     }
 
     {
+        juce::String keysXml;
+        {
+            const juce::ScopedLock sl (stateLock);
+            keysXml = cachedKeysXml;
+        }
+        if (auto k = juce::parseXML (keysXml))
+            state.addChildElement (k.release());
+    }
+
+    {
         juce::String triggerXml;
         {
             const juce::ScopedLock sl (stateLock);
@@ -1152,9 +1297,51 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
             postToMessageThread (std::move (applyRestoredLoop));
     }
 
+    // Keys mode: projects without it keep the instance's. The instrument's samples load right away,
+    // like the kit's.
+    auto restoredKeys = keys;
+    auto restoredKeysMode = keysMode;
+    std::shared_ptr<LoadResult> restoredInstrument;
+    if (auto* keysXml = xml->getChildByName ("Keys"))
+    {
+        restoredKeys = Keys::fromXml (*keysXml);
+        restoredKeysMode = keysXml->getBoolAttribute ("mode", false);
+        restoredInstrument = std::make_shared<LoadResult>();
+        if (auto* instXml = keysXml->getChildByName ("Kit"))
+            *restoredInstrument = KitLoader::reloadKit (Kit::fromXml (*instXml));
+        if (! restoredInstrument->ok)
+            *restoredInstrument = {};
+        {
+            const juce::ScopedLock sl (stateLock);
+            cachedKeysXml = keysXml->toString();
+        }
+    }
+    auto applyRestoredKeys = [this, restoredKeys, restoredKeysMode, restoredInstrument]
+    {
+        if (restoredInstrument == nullptr)
+            return;
+        keys = restoredKeys;
+        keysMode = restoredKeysMode;
+        instrument = std::move (restoredInstrument->kit);
+        instrumentSamples = std::move (restoredInstrument->samples);
+        ++instrumentGeneration;
+        updateKeysCache();
+    };
+
     auto* kitXml = xml->getChildByName ("Kit");
     if (kitXml == nullptr)
+    {
+        if (restoredInstrument != nullptr)
+        {
+            auto applyAndRebuild = [this, applyRestoredKeys] { applyRestoredKeys(); rebuildRuntime(); };
+            if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
+                 && juce::MessageManager::getInstance()->isThisTheMessageThread())
+                applyAndRebuild();
+            else
+                postToMessageThread (std::move (applyAndRebuild));
+        }
         return;
+    }
 
     // Projects saved before trigger maps existed keep the current (default) map
     auto restoredTriggers = triggers;
@@ -1173,10 +1360,20 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto result = KitLoader::reloadKit (Kit::fromXml (*kitXml));
     if (juce::SystemStats::getEnvironmentVariable ("KAIA_DEBUG", {}).isNotEmpty())
         std::cerr << "[Kaia] setState: kit " << result.kit.name << " samples=" << result.samples.size() << " counted=" << result.kit.countSamples() << " missing=" << result.kit.countMissing() << " warnings=" << result.warnings.joinIntoString ("; ") << std::endl;
-    engine.setRuntime (buildRuntime (result.kit, &result.samples, &restoredTriggers, nullptr, playLoops, getDisabledPads()));
-
-    auto apply = [this, result = std::move (result), savedPad, savedBank, pack, restoredTriggers]() mutable
     {
+        // The instrument as restored, else the instance's (read here only when called on the message thread)
+        InstrumentSound inst;
+        if (restoredInstrument != nullptr)
+            inst = { &restoredInstrument->kit, &restoredInstrument->samples, restoredKeys };
+        else if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
+                  && juce::MessageManager::getInstance()->isThisTheMessageThread())
+            inst = instrumentSound();
+        engine.setRuntime (buildRuntime (result.kit, &result.samples, &restoredTriggers, nullptr, playLoops, getDisabledPads(), &inst));
+    }
+
+    auto apply = [this, result = std::move (result), savedPad, savedBank, pack, restoredTriggers, applyRestoredKeys, restoredInstrument]() mutable
+    {
+        applyRestoredKeys();
         triggers = restoredTriggers;
         kit = std::move (result.kit);
         samples = std::move (result.samples);
@@ -1184,6 +1381,8 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
         selectedPad = juce::jlimit (0, juce::jmax (0, (int) kit.pads.size() - 1), savedPad);
         selectedBank = juce::jlimit (0, kNumBanks - 1, savedBank);
         inputTable = triggers.resolve (kit);
+        if (restoredInstrument == nullptr && hasInstrument())
+            rebuildRuntime();     // the runtime built on a host thread didn't have the instance's instrument
         sendChangeMessage();
 
         auto msg = "Restored \"" + kit.name + "\" (" + juce::String (kit.countSamples()) + " samples)";

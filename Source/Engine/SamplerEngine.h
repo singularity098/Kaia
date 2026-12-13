@@ -69,6 +69,9 @@ public:
     // Pad audition from the UI (message thread, lock-free). Notes are program notes: they bypass the trigger map.
     void auditionNoteOn (int note, int velocity);
     void auditionNoteOff (int note);
+    // Keys mode: plays the runtime's instrument at this MIDI note (message thread, lock-free)
+    void keyNoteOn (int note, int velocity);
+    void keyNoteOff (int note);
 
     // Plays KitRuntime::preview once the snapshot with this id is active (message thread, lock-free).
     void startPreview (juce::uint32 previewId);
@@ -101,12 +104,16 @@ public:
     int getPadVoiceCount (int pad) const noexcept      { return pad >= 0 && pad < kMaxPads ? padVoices[(size_t) pad].load (std::memory_order_relaxed) : 0; }
     juce::uint32 getLastHitPad() const noexcept        { return lastHitPad.load (std::memory_order_relaxed); }
     juce::uint32 getSoundingPreview() const noexcept   { return soundingPreview.load (std::memory_order_relaxed); }   // preview id, 0 if silent
+    // Keys mode: notes the instrument started (by pad or MIDI) and its voices sounding per note
+    juce::uint32 getKeyHitCount (int note) const noexcept { return note >= 0 && note < 128 ? keyHits[(size_t) note].load (std::memory_order_relaxed) : 0; }
+    int getKeyVoiceCount (int note) const noexcept     { return note >= 0 && note < 128 ? keyVoices[(size_t) note].load (std::memory_order_relaxed) : 0; }
 
     // Last MIDI note-on received from the host: (sequence << 8) | note, 0 if none yet. For MIDI Learn.
     juce::uint32 getLastInputNote() const noexcept     { return lastInputNote.load (std::memory_order_relaxed); }
     int getLastInputVelocity() const noexcept          { return lastInputVelocity.load (std::memory_order_relaxed); }
 
     static constexpr int kPreviewPad = -2;   // Voice::padIndex of library previews
+    static constexpr int kInstrumentPad = -3; // Voice::padIndex of Keys mode's instrument
 
 private:
     struct Voice
@@ -124,6 +131,7 @@ private:
         int inputNote = -1;     // the MIDI note that started the voice (its note-off releases it)
         TriggerMode trigger = TriggerMode::OneShot;
         bool keygroup = false;
+        bool instrument = false; // Keys mode's instrument: drum chokes and drum note-offs leave it alone
         bool noteHeld = true;
         juce::uint64 serial = 0;
         int gateLeft = -1;      // loop hits on note-on pads: samples until the "note" is released
@@ -161,7 +169,7 @@ private:
         float filterSample (float x, int ch) noexcept;
     };
 
-    enum UiEventType : juce::uint8 { uiNoteOff, uiNoteOn, uiPreviewStart, uiPreviewStop };
+    enum UiEventType : juce::uint8 { uiNoteOff, uiNoteOn, uiPreviewStart, uiPreviewStop, uiKeyOff, uiKeyOn };
     struct UiEvent { juce::uint8 type, note, velocity; juce::uint32 id; };
 
     void swapRuntimeIfPending();
@@ -171,6 +179,9 @@ private:
     void noteOn (int note, int velocity, bool fromInput);
     void noteOff (int note, bool fromInput);
     void triggerPad (int padIndex, int note, int inputNote, int velocity, int depth);
+    void instrumentNoteOn (int note, int velocity);
+    void instrumentNoteOff (int note);
+    int pickLayers (const PadRT& pad, juce::uint32& roundRobinCounter, int& lastRandom, int velocity, int* candidates) noexcept;
     void playPreview();
     int scheduleLoop (int numSamples) noexcept;
     void triggerLoopHit (int padIndex, int velocity, int gateSamples, bool newEvent);
@@ -178,7 +189,8 @@ private:
     void finishLoopMidi (int numSamples, bool flushAll) noexcept;
     void pushUiEvent (const UiEvent& e);
     Voice* allocateVoice();
-    void startVoice (Voice& v, const PadRT& pad, const LayerRT& layer, int padIndex, int note, int inputNote, int velocity);
+    void startVoice (Voice& v, const PadRT& pad, const LayerRT& layer, int padIndex, int note, int inputNote, int velocity,
+                     bool instrument = false);
     void renderVoice (Voice& v, const OutputBus* outputs, int start, int numSamples) noexcept;
     void applyPitchBend() noexcept;
     juce::uint32 nextRandom() noexcept;
@@ -230,6 +242,8 @@ private:
 
     std::array<juce::uint32, kMaxPads> roundRobin {};
     std::array<int, kMaxPads> lastRandomLayer {};
+    std::array<juce::uint32, kMaxPads> instrumentRoundRobin {};
+    std::array<int, kMaxPads> instrumentLastRandom {};
     std::array<juce::uint8, 128> lastVelocity {};
     juce::uint32 rngState = 0x9e3779b9u;
     float pitchBendSemis = 0.0f;
@@ -241,6 +255,8 @@ private:
 
     std::array<std::atomic<juce::uint32>, kMaxPads> padHits {};
     std::array<std::atomic<int>, kMaxPads> padVoices {};
+    std::array<std::atomic<juce::uint32>, 128> keyHits {};
+    std::array<std::atomic<int>, 128> keyVoices {};
     std::atomic<int> activeVoiceCount { 0 };
     std::atomic<juce::uint32> soundingPreview { 0 };
     std::atomic<juce::uint32> lastHitPad { 0 };

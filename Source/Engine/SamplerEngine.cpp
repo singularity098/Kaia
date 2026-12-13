@@ -128,6 +128,7 @@ float SamplerEngine::Voice::filterSample (float x, int ch) noexcept
 SamplerEngine::SamplerEngine()
 {
     lastRandomLayer.fill (-1);
+    instrumentLastRandom.fill (-1);
     lastVelocity.fill (100);
     midiNoteLeft.fill (-1);
     midiNoteStart.fill (-1);
@@ -236,6 +237,16 @@ void SamplerEngine::auditionNoteOff (int note)
     pushUiEvent ({ uiNoteOff, (juce::uint8) juce::jlimit (0, 127, note), 0, 0 });
 }
 
+void SamplerEngine::keyNoteOn (int note, int velocity)
+{
+    pushUiEvent ({ uiKeyOn, (juce::uint8) juce::jlimit (0, 127, note), (juce::uint8) juce::jlimit (1, 127, velocity), 0 });
+}
+
+void SamplerEngine::keyNoteOff (int note)
+{
+    pushUiEvent ({ uiKeyOff, (juce::uint8) juce::jlimit (0, 127, note), 0, 0 });
+}
+
 void SamplerEngine::startPreview (juce::uint32 previewId)
 {
     pushUiEvent ({ uiPreviewStart, 0, 0, previewId });
@@ -337,6 +348,17 @@ void SamplerEngine::applyPitchBend() noexcept
 //==============================================================================
 void SamplerEngine::handleMidi (const juce::MidiMessage& m)
 {
+    // Keys mode's MIDI channel plays the instrument, chromatically (and isn't learned by drum pads)
+    if (current != nullptr && current->instrumentChannel > 0 && m.getChannel() == current->instrumentChannel
+         && (m.isNoteOn() || m.isNoteOff()))
+    {
+        if (m.isNoteOn())
+            instrumentNoteOn (m.getNoteNumber(), m.getVelocity());
+        else
+            instrumentNoteOff (m.getNoteNumber());
+        return;
+    }
+
     if (m.isNoteOn())
     {
         auto note = m.getNoteNumber();
@@ -403,7 +425,7 @@ void SamplerEngine::noteOff (int note, bool fromInput)
 
     for (auto& v : voices)
     {
-        if (v.active && v.inputNote == note && v.noteHeld)
+        if (v.active && v.inputNote == note && v.noteHeld && ! v.instrument)
         {
             v.noteHeld = false;
             if (v.trigger == TriggerMode::NoteOn)
@@ -463,7 +485,7 @@ void SamplerEngine::triggerPad (int padIndex, int note, int inputNote, int veloc
     // Mute groups and mute targets cut off other pads (hi-hat choke)
     for (auto& v : voices)
     {
-        if (! v.active || v.killing || v.serial > eventFirstSerial)
+        if (! v.active || v.killing || v.instrument || v.serial > eventFirstSerial)
             continue;
         bool sameVoicePad = v.padIndex == padIndex && v.owner == current;
         if (! sameVoicePad && pad.muteGroup > 0 && v.muteGroup == pad.muteGroup)
@@ -505,40 +527,10 @@ void SamplerEngine::triggerPad (int padIndex, int note, int inputNote, int veloc
 
     // Pick layers
     int candidates[kMaxLayers];
-    int numCandidates = 0;
-    for (int i = 0; i < pad.numLayers; ++i)
-    {
-        auto& l = pad.layers[(size_t) i];
-        if (velocity >= l.velLow && velocity <= l.velHigh)
-            candidates[numCandidates++] = i;
-    }
-
-    if (pad.layerMode != LayerMode::Velocity && numCandidates == 0)
-        for (int i = 0; i < pad.numLayers; ++i)
-            candidates[numCandidates++] = i;
-
+    auto slot = (size_t) juce::jlimit (0, kMaxPads - 1, padIndex);
+    auto numCandidates = pickLayers (pad, roundRobin[slot], lastRandomLayer[slot], velocity, candidates);
     if (numCandidates == 0)
         return;
-
-    auto slot = (size_t) juce::jlimit (0, kMaxPads - 1, padIndex);
-    if (pad.layerMode == LayerMode::Cycle && numCandidates > 1)
-    {
-        auto choice = candidates[roundRobin[slot]++ % (juce::uint32) numCandidates];
-        candidates[0] = choice;
-        numCandidates = 1;
-    }
-    else if (pad.layerMode == LayerMode::Random && numCandidates > 1)
-    {
-        int choice;
-        int attempts = 0;
-        do
-        {
-            choice = candidates[nextRandom() % (juce::uint32) numCandidates];
-        } while (numCandidates > 2 && choice == lastRandomLayer[slot] && ++attempts < 8);
-        lastRandomLayer[slot] = choice;
-        candidates[0] = choice;
-        numCandidates = 1;
-    }
 
     for (int c = 0; c < numCandidates; ++c)
     {
@@ -555,6 +547,83 @@ void SamplerEngine::triggerPad (int padIndex, int note, int inputNote, int veloc
                 for (auto other : current->padsForNote[(size_t) t])
                     if (other != padIndex)
                         triggerPad (other, t, inputNote, velocity, 1);   // released by the same note-off
+}
+
+int SamplerEngine::pickLayers (const PadRT& pad, juce::uint32& roundRobinCounter, int& lastRandom, int velocity, int* candidates) noexcept
+{
+    int numCandidates = 0;
+    for (int i = 0; i < pad.numLayers; ++i)
+    {
+        auto& l = pad.layers[(size_t) i];
+        if (velocity >= l.velLow && velocity <= l.velHigh)
+            candidates[numCandidates++] = i;
+    }
+
+    if (pad.layerMode != LayerMode::Velocity && numCandidates == 0)
+        for (int i = 0; i < pad.numLayers; ++i)
+            candidates[numCandidates++] = i;
+
+    if (pad.layerMode == LayerMode::Cycle && numCandidates > 1)
+    {
+        auto choice = candidates[roundRobinCounter++ % (juce::uint32) numCandidates];
+        candidates[0] = choice;
+        numCandidates = 1;
+    }
+    else if (pad.layerMode == LayerMode::Random && numCandidates > 1)
+    {
+        int choice;
+        int attempts = 0;
+        do
+        {
+            choice = candidates[nextRandom() % (juce::uint32) numCandidates];
+        } while (numCandidates > 2 && choice == lastRandom && ++attempts < 8);
+        lastRandom = choice;
+        candidates[0] = choice;
+        numCandidates = 1;
+    }
+    return numCandidates;
+}
+
+void SamplerEngine::instrumentNoteOn (int note, int velocity)
+{
+    if (current == nullptr || note < 0 || note > 127)
+        return;
+    keyHits[(size_t) note].fetch_add (1, std::memory_order_relaxed);
+
+    for (size_t z = 0; z < current->instrument.size(); ++z)
+    {
+        auto& zone = current->instrument[z];
+        if (note < zone.noteLow || note > zone.noteHigh || ! zone.audible || zone.numLayers == 0)
+            continue;
+
+        // A mono instrument plays one note at a time
+        if (zone.mono)
+            for (auto& v : voices)
+                if (v.active && ! v.killing && v.instrument)
+                    v.kill (kMonoFadeSec, sampleRate);
+
+        int candidates[kMaxLayers];
+        auto slot = juce::jmin (z, (size_t) kMaxPads - 1);
+        auto n = pickLayers (zone, instrumentRoundRobin[slot], instrumentLastRandom[slot], velocity, candidates);
+        for (int c = 0; c < n; ++c)
+        {
+            auto* v = allocateVoice();
+            if (v == nullptr)
+                break;
+            startVoice (*v, zone, zone.layers[(size_t) candidates[c]], kInstrumentPad, note, note, velocity, true);
+        }
+    }
+}
+
+void SamplerEngine::instrumentNoteOff (int note)
+{
+    for (auto& v : voices)
+        if (v.active && v.instrument && v.inputNote == note && v.noteHeld)
+        {
+            v.noteHeld = false;
+            if (v.trigger == TriggerMode::NoteOn)
+                v.release (sampleRate);
+        }
 }
 
 void SamplerEngine::playPreview()
@@ -582,7 +651,8 @@ void SamplerEngine::playPreview()
     playingPreview = current->previewId;
 }
 
-void SamplerEngine::startVoice (Voice& v, const PadRT& pad, const LayerRT& layer, int padIndex, int note, int inputNote, int velocity)
+void SamplerEngine::startVoice (Voice& v, const PadRT& pad, const LayerRT& layer, int padIndex, int note, int inputNote, int velocity,
+                                bool instrument)
 {
     auto* sd = layer.sample;
     auto sr = sampleRate;
@@ -597,7 +667,8 @@ void SamplerEngine::startVoice (Voice& v, const PadRT& pad, const LayerRT& layer
     v.padIndex = padIndex;
     v.note = note;
     v.inputNote = inputNote;
-    v.muteGroup = pad.muteGroup;
+    v.instrument = instrument;
+    v.muteGroup = instrument ? 0 : pad.muteGroup;
     v.output = pad.output;
     v.trigger = pad.trigger;
     v.keygroup = pad.keygroup;
@@ -605,7 +676,7 @@ void SamplerEngine::startVoice (Voice& v, const PadRT& pad, const LayerRT& layer
     v.serial = ++voiceSerial;
 
     // Pitch
-    double semis = current->tuneSemis + pad.tuneSemis + layer.tuneSemis;
+    double semis = (instrument ? current->instrumentTune : current->tuneSemis) + pad.tuneSemis + layer.tuneSemis;
     if (pad.keygroup && pad.keyTrack)
         semis += note - layer.rootNote;
     v.baseInc = (sd->sampleRate / sr) * std::pow (2.0, semis / 12.0);
@@ -622,7 +693,7 @@ void SamplerEngine::startVoice (Voice& v, const PadRT& pad, const LayerRT& layer
 
     // Level and pan
     auto velGain = 1.0f - pad.velToLevel * (1.0f - (float) velocity / 127.0f);
-    auto gain = current->gain * pad.gain * layer.gain * velGain;
+    auto gain = (instrument ? current->instrumentGain : current->gain) * pad.gain * layer.gain * velGain;
     auto pan = juce::jlimit (-1.0f, 1.0f, pad.pan + layer.pan);
     v.gainL = gain * (pan <= 0.0f ? 1.0f : (float) std::cos (pan * kPi * 0.5));
     v.gainR = gain * (pan >= 0.0f ? 1.0f : (float) std::cos (-pan * kPi * 0.5));
@@ -1019,6 +1090,8 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
             {
                 case uiNoteOn:       noteOn (e.note, e.velocity, false); break;
                 case uiNoteOff:      noteOff (e.note, false); break;
+                case uiKeyOn:        instrumentNoteOn (e.note, e.velocity); break;
+                case uiKeyOff:       instrumentNoteOff (e.note); break;
                 case uiPreviewStart: pendingPreview = e.id; break;
                 case uiPreviewStop:
                     pendingPreview = 0;
@@ -1103,6 +1176,7 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
 
     // Feedback for the UI
     int perPad[kMaxPads] = {};
+    int perKey[128] = {};
     int active = 0;
     bool previewSounding = false;
     for (auto& v : voices)
@@ -1112,11 +1186,16 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
         ++active;
         if (v.padIndex >= 0 && v.padIndex < kMaxPads && ! v.killing)
             ++perPad[v.padIndex];
+        if (v.instrument && ! v.killing && v.note >= 0 && v.note < 128 && v.stage != Voice::Release)
+            ++perKey[v.note];
         previewSounding = previewSounding || (v.padIndex == kPreviewPad && ! v.killing);
     }
     for (int i = 0; i < kMaxPads; ++i)
         if (padVoices[(size_t) i].load (std::memory_order_relaxed) != perPad[i])
             padVoices[(size_t) i].store (perPad[i], std::memory_order_relaxed);
+    for (int i = 0; i < 128; ++i)
+        if (keyVoices[(size_t) i].load (std::memory_order_relaxed) != perKey[i])
+            keyVoices[(size_t) i].store (perKey[i], std::memory_order_relaxed);
     activeVoiceCount.store (active, std::memory_order_relaxed);
     soundingPreview.store (previewSounding ? playingPreview : 0, std::memory_order_relaxed);
 }

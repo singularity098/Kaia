@@ -27,7 +27,7 @@ list(APPEND DEFS JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_STANDALONE_APPLICAT
      KAIA_HEADLESS=1 KAIA_HOST_TEST=1 NDEBUG=1)
 
 set(KAIA_SOURCES
-    Model/Kit.cpp Model/TriggerMap.cpp Model/Loop.cpp Model/LoopTemplates.cpp Model/UserFiles.cpp
+    Model/Kit.cpp Model/TriggerMap.cpp Model/Loop.cpp Model/Keys.cpp Model/LoopTemplates.cpp Model/UserFiles.cpp
     Formats/ZipReader.cpp Formats/SampleSource.cpp Formats/SndDecoder.cpp Formats/XpmParser.cpp
     Formats/PgmParser.cpp Formats/KitLoader.cpp Formats/Library.cpp
     Engine/SincTable.cpp Engine/KitRuntime.cpp Engine/SamplerEngine.cpp PluginProcessor.cpp)

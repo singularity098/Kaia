@@ -67,6 +67,7 @@ set(KAIA_CORE_SOURCES
     Source/Model/Kit.cpp
     Source/Model/TriggerMap.cpp
     Source/Model/Loop.cpp
+    Source/Model/Keys.cpp
     Source/Model/LoopTemplates.cpp
     Source/Model/UserFiles.cpp
     Source/Formats/ZipReader.cpp

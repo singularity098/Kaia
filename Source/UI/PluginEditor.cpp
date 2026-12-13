@@ -96,9 +96,25 @@ KaiaEditor::KaiaEditor (KaiaProcessor& p)
     padGrid.isInterestedInDrag = [] (const juce::var& d) { return LibraryBrowser::isLibraryDrag (d); };
     padGrid.onDrop = [this] (int pad, const juce::var& d, bool asLayer)
     {
+        if (processor.isKeysMode())
+        {
+            library.dropAsInstrument (d);
+            return;
+        }
         processor.selectedPad = pad;
         library.dropOnPad (d, pad, asLayer);
         padGrid.refresh();
+    };
+    padGrid.onChooseInstrumentProgram = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Choose a keygroup program", lastFolder(), "*.xpm;*.XPM");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (file.existsAsFile())
+                processor.loadInstrumentProgram ({ file, {} });
+        });
     };
     content.addAndMakeVisible (padGrid);
 
@@ -876,6 +892,11 @@ void KaiaEditor::filesDropped (const juce::StringArray& paths, int x, int y)
     {
         // Onto a pad: assign. Onto a layer row: replace that layer. Elsewhere on the editor: the selected pad.
         auto padIndex = padGrid.padIndexAt (padGrid.getLocalPoint (&content, juce::Point<int> (x, y)));
+        if (padIndex >= 0 && processor.isKeysMode())
+        {
+            processor.setInstrumentFromSample ({ files[0].getFullPathName(), {} });
+            return;
+        }
         if (padIndex >= 0)
         {
             processor.selectedPad = padIndex;

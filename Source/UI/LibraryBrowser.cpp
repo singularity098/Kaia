@@ -221,9 +221,15 @@ public:
         m.addItem (1, "Play");
         m.addItem (2, "Put on pad " + target);
         m.addItem (3, "Add as layer to pad " + target);
+        m.addItem (4, "Play in Keys mode");
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
         {
             auto& p = browser.processor;
+            if (r == 4)
+            {
+                p.setInstrumentFromSample (ref());
+                p.setKeysMode (true);
+            }
             if (r == 1) p.previewSample (ref());
             if (r == 2) p.assignSamplesToPad (p.selectedPad, std::vector<SampleRef> { ref() });
             if (r == 3) p.assignSamplesToPad (p.selectedPad, std::vector<SampleRef> { ref() }, KaiaProcessor::AssignMode::Append);
@@ -287,10 +293,16 @@ public:
         juce::PopupMenu m;
         m.addItem (1, "Play");
         m.addItem (2, "Copy to pad " + browser.targetPadName());
+        m.addItem (3, "Play in Keys mode");
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
         {
             if (r == 1) audition();
             if (r == 2) activate();
+            if (r == 3)
+            {
+                browser.processor.setInstrumentFromPad (pad(), location.displayName() + " " + getText().fromFirstOccurrenceOf ("   ", false, false));
+                browser.processor.setKeysMode (true);
+            }
         });
     }
 
@@ -355,8 +367,14 @@ public:
         m.addItem (2, "Show pads");
         if (hasPreview())
             m.addItem (3, isPreviewPlaying() ? "Stop preview" : "Play preview");
+        m.addItem (4, "Play in Keys mode (keygroup programs)");
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
         {
+            if (r == 4)
+            {
+                browser.processor.loadInstrumentProgram (location());
+                browser.processor.setKeysMode (true);
+            }
             if (r == 1) activate();
             if (r == 2) setOpen (true);
             if (r == 3) buttonClicked (previewButton);
@@ -1189,6 +1207,29 @@ bool LibraryBrowser::dropOnPad (const juce::var& d, int padIndex, bool asLayer)
         if (kit == nullptr || src < 0 || src >= (int) kit->pads.size())
             return false;
         processor.importPad (padIndex, kit->pads[(size_t) src]);
+        return true;
+    }
+    return false;
+}
+
+bool LibraryBrowser::dropAsInstrument (const juce::var& d)
+{
+    auto kind = d.getProperty ("kaiaLibrary", {}).toString();
+    if (kind == "sample")
+    {
+        processor.setInstrumentFromSample (SampleRef::fromString (d.getProperty ("ref", {}).toString()));
+        return true;
+    }
+    if (kind == "pad")
+    {
+        auto location = ProgramLocation::fromString (d.getProperty ("program", {}).toString());
+        auto kit = programKit (location);
+        auto src = (int) d.getProperty ("pad", -1);
+        if (kit == nullptr || src < 0 || src >= (int) kit->pads.size())
+            return false;
+        auto& pad = kit->pads[(size_t) src];
+        auto name = pad.name.isNotEmpty() ? pad.name : (pad.layers.empty() ? padName (src) : pad.layers.front().name.trim());
+        processor.setInstrumentFromPad (pad, location.displayName() + " " + name);
         return true;
     }
     return false;

@@ -93,8 +93,9 @@ sources), with a native Jetpack Compose interface:
   grid with the arrows above the pad names (a bar at a time) or tap/drag the bar strip next to them,
   which shows every bar of the pattern, its hits and the part on screen.
 * The Loop tab's *Drag MIDI* becomes *Share MIDI*: send a pattern as a MIDI file to another app.
-* Not on Android: the 16 aux outputs (everything plays through the device's output), DAW sync and
-  the pad on/off switches (for filtering an e-drum kit's MIDI; the pads take their space).
+* Not on Android: the 16 aux outputs (everything plays through the device's output), DAW sync,
+  Keys mode (not yet) and the pad on/off switches (for filtering an e-drum kit's MIDI; the pads take
+  their space).
 * Everything else (formats, drum module maps, presets, favourites, themes, the library and Files
   tab) works as on the desktop. The kit, loop and settings are kept between sessions.
 
@@ -150,6 +151,23 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   again to play them again. Pads that are off grey out and ignore MIDI. (Not in keygroup programs.) They stay off when you load other kits and are saved with the DAW project (not
   with presets), so Kaia can play just the kick, snare and hi-hat of every kit on top of another
   drum instrument.
+* **Keys mode** ([screenshot](docs/keys.png)): the *Keys* button above the pads turns them into an
+  instrument you play in a key and scale, on top of the drums, like an MPC's pad perform notes.
+  Pad 1 (bottom left) plays the key's root, and the pads climb the scale row by row, so a seven-note
+  scale spans just over two octaves (the roots are lit). The bar above the pads picks the sound,
+  the key (C–B), the scale (chromatic, major, minor, harmonic and melodic minor, the church modes,
+  major/minor pentatonic, blues), the octave of pad 1 and the instrument's volume. The sound is a pad
+  of the kit (*selected pad* or *a pad of this kit*), a sample, or a keygroup program: right-click a
+  pad in Keys mode or click the sound's name; drag a sample or pad from the Library or Files (or an
+  audio file) onto the pads; or pick *Play in Keys mode* from a sample's, pad's or program's menu in
+  the Library. A pad or sample plays at its own pitch on C3 (or the root note stored in the sample)
+  and is pitched from there. Notes stop when you let go (with a short release) unless *Let notes
+  ring out* is on; held notes play the sample's loop. The sound menu also sets a **MIDI input**
+  channel (a keyboard on that channel plays the instrument chromatically while other channels keep
+  playing the drums) and an **output** (Main or Aux 1–16, so the instrument gets its own mixer
+  channel). The drums, their chokes and the loop carry on as usual: start a beat in the Loop tab and
+  play over it. The instrument is a copy, kept when you load other kits and saved with the DAW
+  project (not with presets). Press *Keys* again to get the drum pads back.
 * **Pad editor**: level, pan, tune, velocity → level and velocity → cutoff, envelope, filter,
   trigger mode, layer mode, choke group, output, mono/poly, mute (**M**) and solo (**S**), plus
   per-layer velocity range, level, tuning, pan and reverse. Double-click a layer to replace its

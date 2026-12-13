@@ -28,6 +28,8 @@ public:
     // Drag descriptions created by the tree, resolved when dropped on a pad
     static bool isLibraryDrag (const juce::var& description);
     bool dropOnPad (const juce::var& description, int padIndex, bool asLayer);
+    // Keys mode: the dragged sample or pad becomes the instrument
+    bool dropAsInstrument (const juce::var& description);
 
     void resized() override;
     void lookAndFeelChanged() override   { fonts = Fonts(); repaint(); }   // a theme may change the font
