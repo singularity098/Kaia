@@ -116,7 +116,7 @@ private fun WideLayout() {
         Row(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Column(Modifier.weight(0.44f).fillMaxHeight()) {
                 BankBar(Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                PadGrid(Modifier.weight(1f).fillMaxWidth(), onPadMenu = { PadMenu.open(it) })
+                PadGrid(Modifier.weight(1f).fillMaxWidth())
             }
             Spacer(Modifier.width(12.dp))
             val c = Kaia.colors
@@ -163,7 +163,7 @@ private fun CompactLayout(tablet: Boolean) {
             when (panel) {
                 Panel.Pads -> Column(Modifier.fillMaxSize()) {
                     BankBar(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp))
-                    PadGrid(Modifier.fillMaxWidth().weight(1f), onPadMenu = { PadMenu.open(it) })
+                    PadGrid(Modifier.fillMaxWidth().weight(1f))
                     MidiAndStatus(Modifier.padding(vertical = 8.dp))
                 }
                 Panel.Edit -> PadEditor(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp), compact = !tablet)
@@ -332,7 +332,7 @@ private fun PadGridIcon(modifier: Modifier) {
 }
 
 // ----------------------------------------------------------------------------------------------
-// Long press on a pad
+// The pad menu (the bank bar's menu button)
 
 object PadMenu {
     var pad by mutableIntStateOf(-1)

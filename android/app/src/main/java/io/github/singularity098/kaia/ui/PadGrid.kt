@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +55,10 @@ import io.github.singularity098.kaia.engine.noteShort
 import io.github.singularity098.kaia.ui.theme.Kaia
 import kotlin.math.roundToInt
 
-/** Bank buttons A-H and the Keys button; in Keys mode the keys bar instead of the banks */
+/**
+ * Bank buttons A-H, the Keys button and the pad menu button (the selected pad's menu: pads have no
+ * long press, as a held pad may be sustaining a note); in Keys mode the keys bar instead of the banks
+ */
 @Composable
 fun BankBar(modifier: Modifier = Modifier) {
     val state = KaiaStore.state
@@ -70,6 +75,8 @@ fun BankBar(modifier: Modifier = Modifier) {
                     selected = state.selectedBank == b, compact = true, enabled = b < numBanks)
         }
         KButton("Keys", { KaiaStore.setKeysMode(true) }, compact = true)
+        KButton("", { if (state.selectedPad in kit.pads.indices) PadMenu.open(state.selectedPad) }, compact = true,
+                icon = Icons.Default.MoreVert, enabled = state.selectedPad in kit.pads.indices)
     }
 }
 
@@ -115,12 +122,13 @@ private fun KeysBar(modifier: Modifier) {
  * Touches are handled for the whole grid at once: every finger plays its pad on touch-down, at a
  * velocity from where it lands (top = hardest), and dispatch is unbuffered so a hit doesn't wait
  * for the next frame. Sliding a finger onto other pads plays each pad it enters (and releases the
- * one it left), at the velocity the finger landed with. A long press opens the pad's menu.
+ * one it left), at the velocity the finger landed with. There is no long press (a held pad may be
+ * sustaining a note): the pad menu is the bank bar's menu button, Keys mode's is the sound button.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @SuppressLint("ClickableViewAccessibility")
 @Composable
-fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
+fun PadGrid(modifier: Modifier = Modifier) {
     val kit = KaiaStore.kit
     val state = KaiaStore.state
     val view = LocalView.current
@@ -141,11 +149,9 @@ fun PadGrid(modifier: Modifier = Modifier, onPadMenu: (Int) -> Unit) {
                 .onSizeChanged { gridSize = it }
                 .pointerInteropFilter { e ->
                     if (keys.mode)
-                        touch.handle(e, gridSize, 0, 16, fixedVelocity, keys.notes,
-                                     onDown = { view.requestUnbufferedDispatch(e) }, onLongPress = { KeysMenu.open = true })
+                        touch.handle(e, gridSize, 0, 16, fixedVelocity, keys.notes) { view.requestUnbufferedDispatch(e) }
                     else
-                        touch.handle(e, gridSize, bank, kit.pads.size, fixedVelocity, null,
-                                     onDown = { view.requestUnbufferedDispatch(e) }, onLongPress = onPadMenu)
+                        touch.handle(e, gridSize, bank, kit.pads.size, fixedVelocity, null) { view.requestUnbufferedDispatch(e) }
                     true
                 },
         ) {
@@ -173,14 +179,10 @@ private class TouchTracker {
     /** per pointer: the pad it plays (-1 = none), its velocity and its last position; Keys mode: the note */
     private class Finger(var pad: Int, val velocity: Int, var x: Float, var y: Float, var note: Int = -1)
     private val fingers = HashMap<Int, Finger>()
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private var longPress: Runnable? = null
-    private var downX = 0f
-    private var downY = 0f
 
     /** keyNotes: Keys mode, the note of each pad of the bank (pads play the instrument), else null */
     fun handle(e: MotionEvent, size: IntSize, bank: Int, numPads: Int, fixedVelocity: Boolean, keyNotes: List<Int>?,
-               onDown: () -> Unit, onLongPress: (Int) -> Unit) {
+               onDown: () -> Unit) {
         if (size.width <= 0 || size.height <= 0) return
         // a pad starts and stops: the drum pad, or in Keys mode its note (kept, as the octave may change while held)
         fun start(f: Finger, pad: Int) {
@@ -221,7 +223,6 @@ private class TouchTracker {
                 if (pad != f.pad) {
                     stop(f)
                     start(f, pad)
-                    cancelLongPress()
                 }
             }
             f.x = x; f.y = y
@@ -241,14 +242,8 @@ private class TouchTracker {
                 val pad = hit.first
                 start(finger, pad)
                 if (keyNotes == null) KaiaStore.selectPad(pad)
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                    downX = e.x; downY = e.y
-                    cancelLongPress()
-                    longPress = Runnable { onLongPress(pad) }.also { main.postDelayed(it, 550) }
-                } else cancelLongPress()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (longPress != null && (kotlin.math.abs(e.x - downX) > 24 || kotlin.math.abs(e.y - downY) > 24)) cancelLongPress()
                 for (i in 0 until e.pointerCount) {
                     val f = fingers[e.getPointerId(i)] ?: continue
                     for (h in 0 until e.historySize) slide(f, e.getHistoricalX(i, h), e.getHistoricalY(i, h))
@@ -258,19 +253,12 @@ private class TouchTracker {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = e.getPointerId(e.actionIndex)
                 fingers.remove(id)?.let { stop(it) }
-                if (e.actionMasked == MotionEvent.ACTION_UP) cancelLongPress()
             }
             MotionEvent.ACTION_CANCEL -> {
                 for (f in fingers.values) stop(f)
                 fingers.clear()
-                cancelLongPress()
             }
         }
-    }
-
-    private fun cancelLongPress() {
-        longPress?.let { main.removeCallbacks(it) }
-        longPress = null
     }
 }
 
@@ -397,7 +385,7 @@ private fun KeyCell(keys: KeysInfo, slot: Int, modifier: Modifier) {
     }
 }
 
-/** Keys mode's menu (the sound button, or a long press on a pad in Keys mode) */
+/** Keys mode's menu (the sound button) */
 object KeysMenu {
     var open by mutableStateOf(false)
 }

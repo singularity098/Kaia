@@ -71,8 +71,9 @@ sources), with a native Jetpack Compose interface:
   Loop, Library and Files at the bottom; tap the kit name for Programs, the gear for Settings.
 * Pads play on touch-down at a velocity from where you hit them (top = hardest; or always 127),
   several fingers at once. Slide a finger across the pads to play each pad it passes over (at the
-  velocity it landed with). A long press opens the pad's menu (samples, rename, MIDI Learn, mute,
-  solo, clone another pad, clear). *Clone another pad* copies a pad's samples and settings onto this
+  velocity it landed with). The ⋮ button after the bank buttons opens the selected pad's menu
+  (samples, rename, MIDI Learn, mute, solo, clone another pad, clear): pads have no long press, so
+  holding a pad that sustains a note never pops up a menu. *Clone another pad* copies a pad's samples and settings onto this
   one, which keeps its own note.
 * **MIDI**: every MIDI device Android sees is connected automatically (USB, e.g. an e-drum module
   through an OTG adapter; Bluetooth MIDI once Android has connected it); switch devices off in Settings. The
@@ -95,7 +96,7 @@ sources), with a native Jetpack Compose interface:
 * The Loop tab's *Drag MIDI* becomes *Share MIDI*: send a pattern as a MIDI file to another app.
 * **Keys mode**: the *Keys* button next to the banks turns the pads into an instrument, as on the
   desktop: the bar above the pads picks the sound, key, scale and octave (on phones in two rows). Tap the
-  sound (or long-press a pad) for its menu: the selected pad, another pad of the kit or a sample, plus
+  sound for its menu: the selected pad, another pad of the kit or a sample, plus
   volume, *Let notes ring out* and a MIDI channel for a keyboard. *Play in Keys mode* is also in the
   Library's sample, program-pad and program menus and in the Files tab (samples, keygroup programs).
   Several fingers play chords; the drums (and the loop) keep playing underneath.

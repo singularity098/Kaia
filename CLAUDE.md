@@ -268,8 +268,8 @@ braces on their own line).
   `getKeyVoiceCount` / `getKeyHitCount` per note; `PadGrid.kt`: `KeysBar` replaces the bank row, `KeyCell`,
   `TouchTracker` plays `keys.notes` (each finger keeps the note it started, so octave changes don't hang
   notes), `KeysMenuHost` (sound, volume, ring out, MIDI channel).
-* Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: long press > *Clone another
-  pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
+* Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: the bank bar's ⋮ pad menu > *Clone
+  another pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
   `copyPadKeepingNotes` (Kit.h, also used by Copy/Paste): layers and every setting, the target keeps
   its note (keygroups: key range). Samples are shared through the `SampleMap`, nothing is reloaded.
 * Sample loops are only honoured when the shared setting `playLoops` is on (off by default);
@@ -466,7 +466,10 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   for the grid, `requestUnbufferedDispatch` on touch-down (no waiting for the next frame), velocity
   from the touch's height; a finger sliding onto another pad releases the old one and plays the new
   one at its landing velocity (`TouchTracker.slide` walks the path, history included, so fast swipes
-  don't skip pads; the selection stays on the landing pad). Layout: wide (>= 600dp and landscape) = desktop layout; else bottom nav.
+  don't skip pads; the selection stays on the landing pad). No long press on the pads (owner's
+  request, 2026-12-13: a held pad may be sustaining a note): the pad menu (`PadMenu`) opens from the
+  ⋮ button at the end of the bank bar, for the selected pad; Keys mode's menu from its sound button.
+  Layout: wide (>= 600dp and landscape) = desktop layout; else bottom nav.
   The Library tab keeps its view (search, open packs, tile pack, scroll positions) in `LibraryView`, a
   process-wide object, so switching tabs or layouts returns to it.
   Themes: `ui/theme/KaiaTheme.kt` copies `themes()` (same names, same token formulas); add a theme
