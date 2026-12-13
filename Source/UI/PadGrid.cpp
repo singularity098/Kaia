@@ -470,6 +470,7 @@ PadGrid::PadGrid (KaiaProcessor& p) : processor (p)
     keysVolume.setMouseDragSensitivity (300);
     keysVolume.setDoubleClickReturnValue (true, 0.0);
     keysVolume.setTooltip ("Instrument volume (against the drums)");
+    keysVolume.updateText();
     keysVolume.onValueChange = [this]
     {
         auto keys = processor.getKeys();

@@ -228,6 +228,9 @@ int main (int argc, char** argv)
     {
         juce::SharedResourcePointer<LibraryService> library;
         library->setRoot (libraryDir);
+        // KAIA_SNAPSHOT_LIBRARY2=<dir>: a second library folder
+        if (auto second = juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_LIBRARY2", {}); juce::File::isAbsolutePath (second))
+            library->addRoot (juce::File (second));
         for (int i = 0; i < 100 && library->isScanning(); ++i)
             pump (50);
         click ("Library");

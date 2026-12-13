@@ -97,7 +97,7 @@ Tests/
   UiSnapshot.cpp            KaiaUiSnapshot: renders the real editor to PNG (docs/editor.png, loop.png; also
                             library.png/library-favourites.png/library-tiles.png/files.png/settings.png/
                             settings-themes.png when given a library
-                            folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>;
+                            folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>; KAIA_SNAPSHOT_LIBRARY2=<dir> adds a second library folder;
                             KAIA_SNAPSHOT_DISABLED_PADS=<indices> switches pad positions off,
                             KAIA_SNAPSHOT_PAD_SWITCH=1 adds pads-switch.png (on/off mode);
                             keys.png: Keys mode over the playing loop;
