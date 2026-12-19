@@ -908,7 +908,8 @@ namespace
     juce::StringArray stringList (const juce::String& json)
     {
         juce::StringArray list;
-        if (auto* a = juce::JSON::parse (json).getArray())
+        auto parsed = juce::JSON::parse (json);     // keep the var: getArray() points into it
+        if (auto* a = parsed.getArray())
             for (auto& v : *a)
                 list.add (v.toString());
         return list;
