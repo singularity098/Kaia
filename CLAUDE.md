@@ -27,6 +27,9 @@ The owner built this to replace Kontakt Player for drum libraries because Kontak
   only inside the config folder (`UserFiles::configDirectory()`): settings, presets, library cache.
   One exception, the owner's request: on Android the user may pick the beats folder (setting
   `beatsFolder`, for syncing beats with Syncthing); beats are saved to and deleted from it.
+  Second exception (owner's request, 2026-12-19): deleting programs from an `.xpn` in the Library
+  (see "Deleting programs from an expansion" under Known gaps / ideas), only after a warning.
+  Nothing else writes into the library.
 * Don't commit build output (`build*/` is ignored), generated `.xpn` packs, or third-party MPC
   files used for testing (they belong to other projects; keep them outside the repo).
 
@@ -79,6 +82,8 @@ Source/
                             readPackArtwork (cover only, for the library tiles)
     Library                 scan of the library folders into packs (xpn / program folder / sample
                             folder), XML cache, LibraryService (shared, background scan thread)
+    XpnEditor               deleting programs from an .xpn: makePlan (orphaned samples, previews),
+                            apply / removeEntries (rewrites the zip next to itself, then swaps it in)
   Engine/
     SampleData.h            immutable decoded audio (float, zero-padded both ends), SampleMap
     KitRuntime              immutable render snapshot of a Kit (built on the message thread)
@@ -116,6 +121,7 @@ Tests/
                             folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>; KAIA_SNAPSHOT_LIBRARY2=<dir> adds a second library folder;
                             KAIA_SNAPSHOT_DISABLED_PADS=<indices> switches pad positions off,
                             KAIA_SNAPSHOT_PAD_SWITCH=1 adds pads-switch.png (on/off mode);
+                            KAIA_SNAPSHOT_DELETE=1 adds library-delete(-confirm).png;
                             keys.png: Keys mode over the playing loop;
                             KAIA_SNAPSHOT_THEMES=1 adds the editor in every theme, plain and with the pad
                             tint: theme-NN-<name>[-tint].png)
@@ -548,6 +554,29 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
   opening a pack opens its Programs and Samples groups. Program pads are parsed on the message
   thread when expanded. The list starts fully collapsed ("My presets" too; result headings open);
   Expand/Collapse all opens packs (not programs) / closes everything but a pack's group headings.
+* Deleting programs from an expansion (owner's request, 2026-12-19; the only write into the library
+  besides Android's beats folder): `XpnEditor::makePlan (xpn, programEntries)` parses every program of
+  the archive once (`KitLoader::samplesOfArchivePrograms`, one `SampleIndex`, same resolution as loading)
+  and lists the programs, their `[Previews]` renders (same name, unless a kept program has it or plays
+  it) and the orphans: samples the deleted programs play that no kept program plays. Orphans are only
+  offered when every kept program could be read (`unreadable` empty); samples no program used before
+  are never touched. `apply` adds macOS `._` companions and folders left empty, then `removeEntries`
+  writes `<name>.xpn.kaia-tmp` next to it: kept entries copied raw (local header to the next local header,
+  so data descriptors come along; no recompression), central records copied with the new local offset
+  (Zip64 extra field updated when the 32-bit field is 0xFFFFFFFF; offsets only shrink), Zip64 end
+  records when needed, the comment kept; checked with a fresh `ZipReader` (names, local header
+  signatures), then `File::replaceFileIn` (rename). Free space is checked first; refuses copy-protected
+  archives, overlapping layouts and leaving the archive empty. Favourites of deleted entries are
+  removed; the caller rescans the library. Desktop: `LibraryBrowser::DeletePanel` (overlay over the
+  Library: ticked list, shift-click range; then the warning with the orphan toggle, off by default;
+  work on `juce::Thread::launch`), opened from the program menu (the selected programs of that pack:
+  the tree is multi-select, Ctrl/Shift-click only selects, `mouseUp` skips loading), the pack menu, or
+  Delete/Backspace. Android: the ⋮ menus of programs and xpn packs open `DeleteProgramsDialog`
+  (`DeleteJob` lives in `LibraryView` and runs on `LibraryView.scope`, so it finishes and rescans even if
+  the tab changes); JNI `xpnDeletePlan` / `xpnDeletePrograms` (background thread) / `xpnDeleteProgress`;
+  library items carry `path` (the entry). `KaiaUiSnapshot` with `KAIA_SNAPSHOT_DELETE=1` writes
+  library-delete.png and library-delete-confirm.png (cancelled, nothing changes). Program folders
+  (non-xpn packs) can't be changed this way.
 * Library favourites: star buttons on program and sample rows; keys are
   `program|sample <TAB> pack file <TAB> path in pack`, one per line in `favourites.txt` (re-read
   before every change, so instances don't overwrite each other). The star filter shows them as

@@ -15,6 +15,7 @@
 #include "Model/LoopTemplates.h"
 #include "Model/UserFiles.h"
 #include "Formats/Library.h"
+#include "Formats/XpnEditor.h"
 #include <atomic>
 #include <set>
 #include <chrono>
@@ -697,6 +698,104 @@ static void testXpmJson()
     auto out = render (engine, { { 0, 38, 127 } }, 0.3, 44100.0);
     auto freq = zeroCrossFreq (out.get (0, 0), 500, 8000, 44100.0);
     CHECK (std::abs (freq - 350) < 4, "JSON kit plays (" << freq << " Hz)");
+}
+
+//==============================================================================
+static void testXpnDelete()
+{
+    SECTION ("Deleting programs from an XPN");
+    auto xpnFile = workDir.getChildFile ("Delete Test.xpn");
+
+    auto build = [&] (bool withBroken)
+    {
+        juce::ZipFile::Builder builder;
+        auto add = [&] (const juce::String& path, juce::MemoryBlock mb, int compression = 9)
+        {
+            builder.addEntry (new juce::MemoryInputStream (mb, true), compression, path, juce::Time::getCurrentTime());
+        };
+        auto addText = [&] (const juce::String& path, const juce::String& text)
+        {
+            add (path, juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()));
+        };
+        addText ("Expansion.xml", "<?xml version=\"1.0\"?><expansion version=\"2.0.0.0\"><title>Delete Test</title></expansion>");
+        add ("[Samples]/DKick.wav", makeWav ({ 120, 0.3f, 0.5 }));
+        add ("[Samples]/DSnare.wav", makeWav ({ 330, 0.3f, 0.5 }), 0);
+        add ("[Samples]/DHat.wav", makeWav ({ 900, 0.3f, 0.5 }));
+        add ("[Samples]/Unused.wav", makeWav ({ 500, 0.3f, 0.5 }));
+        addText ("Kits/Kit One.xpm", makeXpmXml ("Kit One", { XPad { 1, { { "DKick" } } }, XPad { 2, { { "DSnare" } } } }, { { 1, 36 }, { 2, 38 } }));
+        addText ("Kits/Kit Two.xpm", makeXpmXml ("Kit Two", { XPad { 1, { { "DSnare" } } } }, { { 1, 38 } }));
+        addText ("Kits/Kit Three.xpm", makeXpmXml ("Kit Three", { XPad { 1, { { "DHat" } } } }, { { 1, 42 } }));
+        add ("[Previews]/Kit One.xpm.wav", makeWav ({ 200, 0.3f, 0.5 }));
+        add ("__MACOSX/Kits/._Kit One.xpm", juce::MemoryBlock (16, true));
+        if (withBroken)
+            addText ("Kits/Broken.xpm", "<MPCVObject><Program type=\"Drum\"><Instruments><Instrument number=");
+        xpnFile.deleteFile();
+        juce::FileOutputStream out (xpnFile);
+        builder.writeToStream (out, nullptr);
+    };
+
+    auto names = [&]
+    {
+        std::set<juce::String> n;
+        ZipReader zip (xpnFile);
+        for (auto& e : zip.getEntries())
+            n.insert (e.name);
+        return n;
+    };
+
+    build (false);
+    auto plan = XpnEditor::makePlan (xpnFile, { "Kits/Kit One.xpm" });
+    CHECK (plan.error.isEmpty(), "plan: " << plan.error);
+    CHECK (plan.programFiles.contains ("[Previews]/Kit One.xpm.wav"), "the program's preview goes with it");
+    CHECK (plan.orphanSamples == juce::StringArray ("[Samples]/DKick.wav"), "only the kick is orphaned (the snare is used by Kit Two): "
+                                                                            << plan.orphanSamples.joinIntoString (", "));
+    CHECK (plan.canDeleteOrphans() && plan.orphanBytes > 0, "orphans offered");
+
+    auto favs = Favourites::load();
+    favs.insert ("program\t" + xpnFile.getFullPathName() + "\tKits/Kit One.xpm");
+    favs.insert ("program\t" + xpnFile.getFullPathName() + "\tKits/Kit Two.xpm");
+    Favourites::save (favs);
+
+    juce::String error;
+    float lastProgress = 0.0f;
+    CHECK (XpnEditor::apply (plan, true, error, [&] (float p) { lastProgress = p; }), "apply: " << error);
+    CHECK (lastProgress > 0.99f, "progress reaches the end");
+    auto left = names();
+    CHECK (left.count ("Kits/Kit One.xpm") == 0 && left.count ("[Previews]/Kit One.xpm.wav") == 0
+           && left.count ("[Samples]/DKick.wav") == 0 && left.count ("__MACOSX/Kits/._Kit One.xpm") == 0,
+           "program, preview, orphan and macOS companion removed");
+    CHECK (left.count ("Kits/Kit Two.xpm") == 1 && left.count ("[Samples]/DSnare.wav") == 1 && left.count ("[Samples]/Unused.wav") == 1,
+           "the rest is kept (also samples no program used before)");
+    CHECK (! xpnFile.getSiblingFile (xpnFile.getFileName() + ".kaia-tmp").exists(), "no temp file left");
+    favs = Favourites::load();
+    CHECK (favs.count ("program\t" + xpnFile.getFullPathName() + "\tKits/Kit One.xpm") == 0
+           && favs.count ("program\t" + xpnFile.getFullPathName() + "\tKits/Kit Two.xpm") == 1, "the deleted program's favourite is gone");
+
+    auto r = KitLoader::loadProgram ({ xpnFile, "Kits/Kit Two.xpm" });
+    CHECK (r.ok && r.kit.countSamples() == 1 && r.kit.countMissing() == 0, "the remaining programs still load: " << r.error);
+    auto pack = Library::scanArchive (xpnFile);
+    CHECK (pack.programs.size() == 2, "rescan lists 2 programs (got " << pack.programs.size() << ")");
+
+    // Without orphans: the sample stays
+    plan = XpnEditor::makePlan (xpnFile, { "Kits/Kit Three.xpm" });
+    CHECK (plan.orphanSamples == juce::StringArray ("[Samples]/DHat.wav"), "hat orphaned");
+    CHECK (XpnEditor::apply (plan, false, error), "apply without orphans: " << error);
+    left = names();
+    CHECK (left.count ("Kits/Kit Three.xpm") == 0 && left.count ("[Samples]/DHat.wav") == 1, "program removed, its sample kept");
+
+    // Several at once, and a program that can't be read keeps orphans from being offered
+    build (true);
+    plan = XpnEditor::makePlan (xpnFile, { "Kits/Kit One.xpm", "Kits/Kit Two.xpm" });
+    CHECK (plan.error.isEmpty() && plan.programs.size() == 2, "two programs planned: " << plan.error);
+    CHECK (plan.unreadable.contains ("Kits/Broken.xpm") && ! plan.canDeleteOrphans(), "an unreadable program: no orphans offered");
+    CHECK (XpnEditor::apply (plan, true, error), "apply: " << error);
+    left = names();
+    CHECK (left.count ("Kits/Kit One.xpm") == 0 && left.count ("Kits/Kit Two.xpm") == 0 && left.count ("[Samples]/DKick.wav") == 1,
+           "both removed, samples kept");
+
+    plan = XpnEditor::makePlan (xpnFile, { "Kits/Nope.xpm" });
+    CHECK (plan.error.isNotEmpty(), "a program that isn't there is refused");
+    xpnFile.deleteFile();
 }
 
 //==============================================================================
@@ -2721,6 +2820,7 @@ int main (int argc, char** argv)
     testXpmXml();
     testXpmJson();
     testXpn();
+    testXpnDelete();
     testPgm1000();
     testPgm2000();
     testPgm3000();

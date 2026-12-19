@@ -292,6 +292,45 @@ int main (int argc, char** argv)
                         return b;
             return nullptr;
         };
+        // KAIA_SNAPSHOT_DELETE=1: deleting programs from the first pack (an .xpn): the first two programs
+        // selected, Delete pressed (library-delete.png), then the warning (library-delete-confirm.png),
+        // cancelled: nothing is changed
+        if (auto* tree = findTree (*editor); tree != nullptr && juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_DELETE", {}) == "1")
+        {
+            std::vector<juce::TreeViewItem*> programs;
+            std::function<void (juce::TreeViewItem&)> collect = [&] (juce::TreeViewItem& item)
+            {
+                for (int i = 0; i < item.getNumSubItems(); ++i)
+                {
+                    auto* sub = item.getSubItem (i);
+                    if (sub->getUniqueName().startsWith ("g:"))
+                        programs.push_back (sub);
+                    else if (sub->isOpen())
+                        collect (*sub);
+                }
+            };
+            collect (*tree->getRootItem());
+            for (size_t i = 0; i < programs.size() && i < 2; ++i)
+                programs[i]->setSelected (true, i == 0);
+            if (auto* browser = tree->findParentComponentOfClass<LibraryBrowser>(); browser != nullptr && ! programs.empty())
+            {
+                browser->keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
+                pump (200);
+                save (*editor, outDir.getChildFile ("library-delete.png"));
+                if (auto* next = findButton (*editor, "Delete 2..."))
+                {
+                    next->triggerClick();
+                    for (int i = 0; i < 100 && findButton (*editor, "Delete") == nullptr; ++i)
+                        pump (50);
+                    pump (100);
+                    save (*editor, outDir.getChildFile ("library-delete-confirm.png"));
+                }
+                if (auto* cancel = findButton (*editor, "Cancel"))
+                    cancel->triggerClick();
+                pump (200);
+            }
+        }
+
         // The favourites filter (stars come from favourites.txt in the config folder)
         if (auto* favourites = findButton (*editor, "Favourites"))
         {

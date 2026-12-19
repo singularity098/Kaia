@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
@@ -68,7 +71,11 @@ import io.github.singularity098.kaia.engine.ProgramPadInfo
 import io.github.singularity098.kaia.engine.padLabel
 import io.github.singularity098.kaia.ui.theme.Kaia
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 private data class PackContents(val programs: List<LibraryItem>, val samples: List<LibraryItem>)
@@ -111,6 +118,52 @@ private object LibraryView {
     /** Pack contents read while building the list (not state), valid for one library version */
     var contents = HashMap<Int, PackContents>()
     var contentsVersion = -1
+    /** Deleting programs from an .xpn (the dialog), kept here so the work finishes even if the tab changes */
+    var deleting by mutableStateOf<DeleteJob?>(null)
+    val scope = MainScope()
+}
+
+/**
+ * Deleting programs from an .xpn: pick them (ticks), then a warning, with the option to delete the
+ * samples only they use. The archive is checked and rewritten on a background thread (XpnEditor).
+ */
+private class DeleteJob(val pack: LibraryPackInfo, preselected: Collection<String>) {
+    enum class Stage { Choose, Checking, Confirm, Working, Failed }
+    val ticked = mutableStateMapOf<String, Boolean>().apply { preselected.forEach { put(it, true) } }
+    var stage by mutableStateOf(Stage.Choose)
+    var chosen: List<String> = emptyList()
+    var plan by mutableStateOf<JSONObject?>(null)
+    var withOrphans by mutableStateOf(false)
+    var error by mutableStateOf("")
+    var progress by mutableStateOf(0f)
+    val busy get() = stage == Stage.Checking || stage == Stage.Working
+
+    fun check(programs: List<String>) {
+        chosen = programs
+        stage = Stage.Checking
+        LibraryView.scope.launch {
+            val p = withContext(Dispatchers.IO) { JSONObject(Native.xpnDeletePlan(pack.file, JSONArray(programs).toString())) }
+            plan = p
+            withOrphans = false
+            val e = p.optString("error")
+            if (e.isNotEmpty()) { error = e; stage = Stage.Failed } else stage = Stage.Confirm
+        }
+    }
+
+    fun run() {
+        stage = Stage.Working
+        progress = 0f
+        val orphans = withOrphans && plan?.optBoolean("canDeleteOrphans") == true
+        LibraryView.scope.launch {
+            val poll = launch { while (true) { progress = Native.xpnDeleteProgress(); delay(100) } }
+            val e = withContext(Dispatchers.IO) { Native.xpnDeletePrograms(pack.file, JSONArray(chosen).toString(), orphans) }
+            poll.cancel()
+            if (e.isEmpty()) {
+                Native.rescanLibrary()
+                LibraryView.deleting = null
+            } else { error = e; stage = Stage.Failed }
+        }
+    }
 }
 
 /**
@@ -173,7 +226,7 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
                 KText("Add the folders that hold your MPC expansions, programs and samples (as many as you like).", color = c.textDim, maxLines = 3, align = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 KButton("Add library folder", { choosingFolder = true }, selected = true)
-                KText("Kaia only reads it: nothing in your library is ever changed.", Modifier.padding(top = 12.dp), style = Kaia.type.small, color = c.textDim, maxLines = 2)
+                KText("Kaia only reads it: nothing in your library is changed unless you delete programs from an expansion.", Modifier.padding(top = 12.dp), style = Kaia.type.small, color = c.textDim, maxLines = 2)
             }
         } else if (query.isNotBlank() || favOnly) {
             val results by produceState<PackContents?>(null, query, favOnly, version, favVersion) {
@@ -235,6 +288,116 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
         picked.firstOrNull()?.let { Native.addLibraryRoot(it.absolutePath) }
     }
     if (managingFolders) LibraryFoldersDialog(status.roots, { managingFolders = false }) { managingFolders = false; choosingFolder = true }
+    view.deleting?.let { DeleteProgramsDialog(it) }
+}
+
+private fun deleteAction(p: LibraryPackInfo?, preselected: Collection<String>): (() -> Unit)? =
+    if (p != null && p.archive && !p.isProtected && p.programs > 0) ({ LibraryView.deleting = DeleteJob(p, preselected) }) else null
+
+/** A tick box row (the label may wrap) */
+@Composable
+private fun TickRow(label: String, checked: Boolean, sub: String = "", maxLines: Int = 1, onChange: (Boolean) -> Unit) {
+    val c = Kaia.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable { onChange(!checked) }.padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).background(if (checked) c.error.copy(alpha = 0.25f) else c.panelRaised)
+                .border(1.dp, if (checked) c.error else c.outline, RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = c.error)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            KText(label, color = if (checked) c.text else c.textDim, maxLines = maxLines)
+            if (sub.isNotEmpty()) KText(sub, style = Kaia.type.tiny, color = c.textDim)
+        }
+    }
+}
+
+@Composable
+private fun DeleteProgramsDialog(job: DeleteJob) {
+    val c = Kaia.colors
+    val close = { if (!job.busy) LibraryView.deleting = null }
+    val programs = remember(job) {
+        LibraryItem.list(JSONObject(Native.libraryPack(job.pack.index)).optJSONArray("programs"))
+            .filter { it.ref.startsWith(job.pack.file + "|") }     // the library may have changed since
+    }
+    val plan = job.plan
+    when (job.stage) {
+        DeleteJob.Stage.Choose -> {
+            val n = programs.count { job.ticked[it.path] == true }
+            KDialog(close, "Delete programs from ${job.pack.title}", {
+                Column {
+                    KText("Tick the programs to delete from ${java.io.File(job.pack.file).name}. You'll be asked to confirm.",
+                          style = Kaia.type.small, color = c.textDim, maxLines = 3)
+                    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KButton("All", { programs.forEach { job.ticked[it.path] = true } }, compact = true)
+                        KButton("None", { job.ticked.clear() }, compact = true)
+                    }
+                    LazyColumn(Modifier.heightIn(max = 380.dp).fillMaxWidth()) {
+                        items(programs, key = { it.path }) { pr ->
+                            TickRow(pr.name, job.ticked[pr.path] == true, pr.folder) { job.ticked[pr.path] = it }
+                        }
+                    }
+                }
+            }) {
+                KButton("Cancel", close)
+                KButton(if (n == 0) "Delete…" else "Delete $n…", {
+                    job.check(programs.filter { job.ticked[it.path] == true }.map { it.path })
+                }, enabled = n > 0, selected = true)
+            }
+        }
+        DeleteJob.Stage.Checking -> KDialog({}, "Delete programs", {
+            KText("Checking which samples the other programs use…", color = c.textDim, maxLines = 3)
+        }) {}
+        DeleteJob.Stage.Confirm -> if (plan != null) {
+            val n = plan.optInt("programs")
+            val previews = plan.optInt("previews")
+            val orphans = plan.optInt("orphans")
+            val unreadable = plan.optInt("unreadable")
+            val names = programs.filter { it.path in job.chosen }.map { it.name }
+            KDialog(close, "Delete $n program${if (n == 1) "" else "s"}?", {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                    KText("Warning: this permanently changes the expansion ${java.io.File(job.pack.file).name}. Kaia rewrites the file without " +
+                          names.take(8).joinToString(", ") + (if (names.size > 8) " and ${names.size - 8} more" else "") +
+                          (if (previews > 0) " (and $previews preview render${if (previews == 1) "" else "s"})" else "") +
+                          ". This can't be undone: keep a copy of the .xpn if you may want them back.",
+                          color = c.error, maxLines = 12)
+                    Spacer(Modifier.height(10.dp))
+                    KText(when {
+                        orphans == 0 -> "Every sample of these programs is also used by other programs, so all samples are kept."
+                        unreadable > 0 -> "$orphans samples seem to be used only by these programs, but $unreadable other program" +
+                                          (if (unreadable == 1) "" else "s") + " couldn't be read, so Kaia can't tell whether they use them: all samples are kept."
+                        else -> "$orphans sample${if (orphans == 1) " is" else "s are"} used only by these programs."
+                    }, color = c.textDim, maxLines = 6)
+                    if (plan.optBoolean("canDeleteOrphans")) {
+                        Spacer(Modifier.height(6.dp))
+                        TickRow("Also delete the $orphans sample${if (orphans == 1) "" else "s"} no other program uses (${plan.optString("orphanSize")})",
+                                job.withOrphans, maxLines = 3) { job.withOrphans = it }
+                    }
+                }
+            }) {
+                KButton("Cancel", close)
+                KButton("Delete", { job.run() }, selected = true)
+            }
+        }
+        DeleteJob.Stage.Working -> KDialog({}, "Deleting…", {
+            Column {
+                KText("Rewriting ${java.io.File(job.pack.file).name}. The expansion isn't changed until the new file is complete.",
+                      color = c.textDim, maxLines = 4)
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(c.panelRaised)) {
+                    Box(Modifier.fillMaxWidth(job.progress.coerceIn(0f, 1f)).height(8.dp).background(c.accent))
+                }
+            }
+        }) {}
+        DeleteJob.Stage.Failed -> KDialog(close, "Couldn't delete", { KText(job.error, color = c.textDim, maxLines = 8) }) {
+            KButton("Close", close, selected = true)
+        }
+    }
 }
 
 /** The library folders: remove one, or add another (Kaia only reads them) */
@@ -243,7 +406,7 @@ private fun LibraryFoldersDialog(roots: List<String>, onDismiss: () -> Unit, onA
     val c = Kaia.colors
     KDialog(onDismiss, "Library folders", {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            KText("Packs from every folder are listed together. Kaia only reads them.", style = Kaia.type.small, color = c.textDim,
+            KText("Packs from every folder are listed together. Kaia only reads them (unless you delete programs from an expansion).", style = Kaia.type.small, color = c.textDim,
                   maxLines = 3, modifier = Modifier.padding(bottom = 8.dp))
             for (r in roots) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +429,7 @@ private fun LazyListScope.packRows(
 ) {
     val key = "pack:" + p.file
     val open = forceOpen || expanded[key] == true
-    item(key = key) { PackRow(p, open) { expanded[key] = !open } }
+    item(key = key) { PackRow(p, open, deleteAction(p, emptyList())) { expanded[key] = !open } }
     if (!open) return
     if (p.isProtected) {
         item(key = "$key:prot") { KTextDim("Copy-protected expansion: Kaia can't play it.") }
@@ -298,7 +461,8 @@ private fun LazyListScope.programRows(
         val k = "$keyPrefix:prog:" + pr.ref
         val open = expanded[k] == true
         item(key = k) {
-            ProgramRow(pr, open, showPack, onToggle = { expanded[k] = !open }, onFav = onFav) {
+            ProgramRow(pr, open, showPack, onToggle = { expanded[k] = !open }, onFav = onFav,
+                       onDelete = deleteAction(packs.getOrNull(pr.pack), listOf(pr.path))) {
                 packs.getOrNull(pr.pack)?.let { KaiaStore.openPack(it.file, pr.ref) }
             }
         }
@@ -324,7 +488,7 @@ private fun Heading(text: String, open: Boolean? = null, indent: Int = 0, onClic
 }
 
 @Composable
-private fun PackRow(p: LibraryPackInfo, open: Boolean, onClick: () -> Unit) {
+private fun PackRow(p: LibraryPackInfo, open: Boolean, onDelete: (() -> Unit)? = null, onClick: () -> Unit) {
     val c = Kaia.colors
     val cover by produceState<ImageBitmap?>(Covers.cache.get(p.file), p.file) {
         if (value == null) value = withContext(Dispatchers.IO) { Covers.load(p.file) }
@@ -350,6 +514,15 @@ private fun PackRow(p: LibraryPackInfo, open: Boolean, onClick: () -> Unit) {
         }
         if (p.isProtected) Icon(Icons.Default.Lock, "Protected", Modifier.size(18.dp), tint = c.textDim)
         Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = c.textDim)
+        if (onDelete != null) {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                SmallIcon(Icons.Default.MoreVert, "More") { menu = true }
+                KMenu(menu, { menu = false }) {
+                    KMenuItem("Delete programs…") { menu = false; onDelete() }
+                }
+            }
+        }
     }
 }
 
@@ -373,7 +546,10 @@ private fun PackTile(p: LibraryPackInfo, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ProgramRow(item: LibraryItem, open: Boolean, showPack: Boolean, onToggle: () -> Unit, onFav: () -> Unit, onLoad: () -> Unit) {
+private fun ProgramRow(
+    item: LibraryItem, open: Boolean, showPack: Boolean, onToggle: () -> Unit, onFav: () -> Unit,
+    onDelete: (() -> Unit)? = null, onLoad: () -> Unit,
+) {
     val c = Kaia.colors
     val live = KaiaStore.live
     var fav by remember(item.key, item.fav) { mutableStateOf(item.fav) }
@@ -404,6 +580,7 @@ private fun ProgramRow(item: LibraryItem, open: Boolean, showPack: Boolean, onTo
             KMenu(menu, { menu = false }) {
                 KMenuItem("Load program") { menu = false; onLoad() }
                 KMenuItem("Play in Keys mode (keygroup programs)") { menu = false; KaiaStore.instrumentProgram(item.ref) }
+                if (onDelete != null) KMenuItem("Delete from expansion…") { menu = false; onDelete() }
             }
         }
     }

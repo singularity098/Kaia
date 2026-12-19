@@ -52,6 +52,22 @@ class EngineTest {
         assertTrue(peak(4096) > 0.01f)
     }
 
+    @Test fun deleteProgramFromXpn() {
+        val copy = java.io.File(TestSupport.demoPack().parentFile, "Delete Copy.xpn")
+        TestSupport.demoPack().copyTo(copy, overwrite = true)
+        val programs = org.json.JSONArray(listOf("Kaia Demo Kit - Small.xpm")).toString()
+        val plan = Json.obj(Native.xpnDeletePlan(copy.absolutePath, programs))
+        assertEquals("", plan.optString("error"))
+        assertEquals(1, plan.optInt("programs"))
+        val error = Native.xpnDeletePrograms(copy.absolutePath, programs, true)
+        assertEquals("", error)
+        assertEquals(1f, Native.xpnDeleteProgress(), 0.001f)
+        val names = java.util.zip.ZipFile(copy).use { z -> z.entries().toList().map { it.name } }
+        assertTrue("program removed", "Kaia Demo Kit - Small.xpm" !in names)
+        assertTrue("other program kept", "Kaia Demo Kit.xpm" in names)
+        copy.delete()
+    }
+
     @Test fun padEditsRoundTrip() {
         KaiaStore.editPad(2, "volumeDb" to -6.5f, "trigger" to 1, "muteGroup" to 3, "name" to "Test")
         val pad = KaiaStore.kit.pads[2]

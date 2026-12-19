@@ -1,13 +1,15 @@
 // JNI entry points of libkaia.so, called by io.github.singularity098.kaia.engine.Native (Kotlin).
 // Everything runs on Android's main thread, which is also JUCE's message thread, except where noted
 // (midiIn: MIDI threads; packArtwork / programPads / librarySearch: background threads, they only
-// read the immutable library index or files).
+// read the immutable library index or files; xpnDeletePlan / xpnDeletePrograms: a background thread).
 #include "AudioHost.h"
 #include "JsonBridge.h"
 #include "MidiOut.h"
 #include "Formats/Library.h"
+#include "Formats/XpnEditor.h"
 #include "Formats/SampleSource.h"
 #include <jni.h>
+#include <atomic>
 #if ! KAIA_HOST_TEST
  #include "MicRecorder.h"
  #include "TapAnalysis.h"
@@ -775,6 +777,7 @@ namespace
         o->setProperty ("item", itemIndex);
         o->setProperty ("name", LibraryPack::displayName (path));
         o->setProperty ("folder", LibraryPack::folderOf (path));
+        o->setProperty ("path", path);
         o->setProperty ("ref", program ? pack.programLocation (itemIndex).toString() : pack.sampleRef (itemIndex).toString());
         auto key = favouriteKey (program ? "program" : "sample", pack, path);
         o->setProperty ("key", key);
@@ -895,6 +898,49 @@ KAIA_JNI (jboolean, toggleFavourite) (JNIEnv* env, jclass, jstring key)
     Favourites::save (favs);
     return nowOn;
 }
+
+//==============================================================================
+// Deleting programs from an .xpn (background thread: reads, then rewrites the archive)
+namespace
+{
+    std::atomic<float> xpnDeleteProgressValue { 0.0f };
+
+    juce::StringArray stringList (const juce::String& json)
+    {
+        juce::StringArray list;
+        if (auto* a = juce::JSON::parse (json).getArray())
+            for (auto& v : *a)
+                list.add (v.toString());
+        return list;
+    }
+}
+
+// {error, programs, previews, orphans, orphanSize, unreadable, canDeleteOrphans}
+KAIA_JNI (jstring, xpnDeletePlan) (JNIEnv* env, jclass, jstring file, jstring programsJson)
+{
+    auto plan = XpnEditor::makePlan (juce::File (str (env, file)), stringList (str (env, programsJson)));
+    auto o = new juce::DynamicObject();
+    o->setProperty ("error", plan.error);
+    o->setProperty ("programs", plan.programs.size());
+    o->setProperty ("previews", plan.programFiles.size() - plan.programs.size());
+    o->setProperty ("orphans", plan.orphanSamples.size());
+    o->setProperty ("orphanSize", XpnEditor::describeSize (plan.orphanBytes));
+    o->setProperty ("unreadable", plan.unreadable.size());
+    o->setProperty ("canDeleteOrphans", plan.canDeleteOrphans());
+    return jjson (env, juce::var (o));
+}
+
+// "" when done, else the error. The caller rescans the library (on the main thread).
+KAIA_JNI (jstring, xpnDeletePrograms) (JNIEnv* env, jclass, jstring file, jstring programsJson, jboolean withOrphans)
+{
+    xpnDeleteProgressValue = 0.0f;
+    auto plan = XpnEditor::makePlan (juce::File (str (env, file)), stringList (str (env, programsJson)));
+    juce::String error;
+    XpnEditor::apply (plan, withOrphans, error, [] (float f) { xpnDeleteProgressValue = f; });
+    return env->NewStringUTF (error.toRawUTF8());
+}
+
+KAIA_JNI (jfloat, xpnDeleteProgress) (JNIEnv*, jclass)   { return xpnDeleteProgressValue.load(); }
 
 KAIA_JNI (jboolean, isAudioFile) (JNIEnv* env, jclass, jstring name)   { return isAudioFileName (str (env, name)); }
 KAIA_JNI (jboolean, isProgramFile) (JNIEnv* env, jclass, jstring name) { return isProgramFileName (str (env, name)); }

@@ -59,7 +59,8 @@ Open `Kaia Demo Kit.xpn` (included in the archive) to check that everything work
 Every push also builds `Kaia-<version>-android-universal.apk` (Android 10 or newer; phones and tablets, arm64,
 32-bit ARM and x86_64): download it from the same *Build* run's *Artifacts*, unzip it and install the
 APK (allow your browser or file manager to install apps). On first start Kaia asks for access to all
-files, so it can read your expansions and samples where they are; it never writes there.
+files, so it can read your expansions and samples where they are; it never writes there (except
+when you delete programs from an expansion, see *Library*).
 
 <p><img src="docs/android-tablet.png" alt="Kaia on a tablet" width="640"> <img src="docs/android-phone.png" alt="Kaia on a phone" width="300"></p>
 
@@ -253,6 +254,17 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   place, so a second click stops it.
   **Tiles** switches to a cover-art view of your packs (2, 3 or 4 columns; the search box filters
   packs by name). Tap a pack to load it; switch back with **List** and that pack is open there.
+  **Deleting programs from an expansion** (`.xpn`): right-click a program → *Delete from the
+  expansion…*, or an expansion → *Delete programs…* (Android: the program's or the expansion's **⋮**
+  menu). A list of the expansion's programs opens with ticks to choose several (on the desktop you
+  can also Ctrl/Shift-click programs in the Library and press Delete). Kaia then warns you that this
+  permanently changes the `.xpn` and, when some samples are used only by the programs you're
+  deleting, offers to delete those too (off by default; it isn't offered if another program of the
+  expansion can't be read). Preview renders of the deleted programs go with them. The expansion is
+  rewritten next to itself and only replaced once the new file is complete and checked, so a full
+  disk or a crash leaves the original as it was; it needs that much free space next to it. There is
+  no undo: keep a copy of the `.xpn` if you may want the programs back. Copy-protected expansions
+  and program folders can't be changed.
 * **Files** (header): a plain file explorer that starts in a folder of your choice (*Folder…* or
   *Settings → Library → Files tab*; until you choose one it starts in the first library folder). It shows
   folders, samples, programs and expansions as they are on disk; nothing is scanned or added to the
@@ -349,8 +361,9 @@ notes, hi-hat choke, theme and pad tint, window zoom, sample loops, library view
 library programs and samples), `midi/` (Loop patterns dragged out as MIDI files), `beats/*.mid`
 (the Loop tab's *My beats*) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
 they are moved automatically. Kaia never writes anywhere else, and in particular never into your
-sample library or expansion files. The one exception is a beats folder you choose yourself on
-Android (*Settings → Loop beats*): beats are saved and deleted there.
+sample library or expansion files, with two exceptions you ask for yourself: deleting programs from
+an expansion (*Library*, after a warning), and a beats folder you choose on Android (*Settings →
+Loop beats*): beats are saved and deleted there.
 
 ## Latency
 

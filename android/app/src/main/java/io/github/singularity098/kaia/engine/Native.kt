@@ -148,6 +148,12 @@ object Native {
     /** Any thread. */
     @JvmStatic external fun packArtwork(path: String): ByteArray?
     @JvmStatic external fun toggleFavourite(key: String): Boolean
+    /** What deleting these programs (archive entry paths, a JSON array) from an .xpn removes. Background thread. */
+    @JvmStatic external fun xpnDeletePlan(file: String, programsJson: String): String
+    /** Deletes them (and their orphaned samples): "" or the error. Background thread; rescan afterwards. */
+    @JvmStatic external fun xpnDeletePrograms(file: String, programsJson: String, withOrphans: Boolean): String
+    /** 0..1 while xpnDeletePrograms rewrites the archive. Any thread. */
+    @JvmStatic external fun xpnDeleteProgress(): Float
     @JvmStatic external fun isAudioFile(name: String): Boolean
     @JvmStatic external fun isProgramFile(name: String): Boolean
 }

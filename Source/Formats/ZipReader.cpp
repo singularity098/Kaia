@@ -111,6 +111,12 @@ bool ZipReader::parse()
     juce::uint64 numEntries = rd16 (eocd + 10);
     juce::uint64 cdSize     = rd32 (eocd + 12);
     juce::uint64 cdOffset   = rd32 (eocd + 16);
+    if (auto commentLen = (int) rd16 (eocd + 20); commentLen > 0)
+    {
+        comment.setSize ((size_t) commentLen);
+        if (! readFully (in, comment.getData(), commentLen))
+            comment.reset();
+    }
 
     // Zip64: look for the locator just before the EOCD record
     if (eocdPos >= 20 && (numEntries == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF))
@@ -138,6 +144,7 @@ bool ZipReader::parse()
         return false;
     }
 
+    cdStart = cdOffset;
     juce::HeapBlock<juce::uint8> cd ((size_t) cdSize + 1);
     in.setPosition ((juce::int64) cdOffset);
     if (! readFully (in, cd.get(), (int) cdSize))
@@ -163,6 +170,8 @@ bool ZipReader::parse()
         auto extraLen      = rd16 (h + 30);
         auto commentLen    = rd16 (h + 32);
         e.localHeaderOffset = rd32 (h + 42);
+        e.centralOffset    = cdOffset + pos;
+        e.centralLength    = 46 + nameLen + extraLen + commentLen;
 
         if (pos + 46 + nameLen + extraLen + commentLen > cdSize)
             break;

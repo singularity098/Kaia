@@ -1,4 +1,5 @@
 #include "LibraryBrowser.h"
+#include "../Formats/XpnEditor.h"
 
 namespace kaia
 {
@@ -321,6 +322,8 @@ public:
 
     const LibraryPack& pack() const          { return index->packs[(size_t) packIndex]; }
     ProgramLocation location() const         { return pack().programLocation (programIndex); }
+    int programNumber() const noexcept       { return programIndex; }
+    int packNumber() const noexcept          { return packIndex; }
 
     juce::String getText() const override    { return LibraryPack::displayName (pack().programs[programIndex]); }
     juce::String getDetail() const override  { return withPack ? pack().title : juce::String(); }
@@ -368,8 +371,25 @@ public:
         if (hasPreview())
             m.addItem (3, isPreviewPlaying() ? "Stop preview" : "Play preview");
         m.addItem (4, "Play in Keys mode (keygroup programs)");
+        if (pack().isArchive && ! pack().isProtected)
+        {
+            auto selected = browser.selectedProgramsOf (pack().file);
+            if (! isSelected() || selected.isEmpty())
+                selected = juce::StringArray (pack().programs[programIndex]);
+            m.addSeparator();
+            m.addItem (5, selected.size() > 1 ? "Delete " + juce::String (selected.size()) + " programs from the expansion..."
+                                              : juce::String ("Delete from the expansion..."));
+        }
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
         {
+            if (r == 5)
+            {
+                auto selected = browser.selectedProgramsOf (pack().file);
+                if (! isSelected() || selected.isEmpty())
+                    selected = juce::StringArray (pack().programs[programIndex]);
+                browser.showDeletePrograms (packIndex, selected);
+                return;
+            }
             if (r == 4)
             {
                 browser.processor.loadInstrumentProgram (location());
@@ -506,10 +526,16 @@ public:
         juce::PopupMenu m;
         m.addItem (1, "Open in Programs list", ! pack().programs.isEmpty());
         m.addItem (2, "Show in file manager");
+        if (pack().isArchive && ! pack().isProtected && ! pack().programs.isEmpty())
+        {
+            m.addSeparator();
+            m.addItem (3, "Delete programs...");
+        }
         m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
         {
             if (r == 1) browser.processor.openPack (pack().file);
             if (r == 2) pack().file.revealToUser();
+            if (r == 3) browser.showDeletePrograms (packIndex, browser.selectedProgramsOf (pack().file));
         });
     }
 
@@ -558,6 +584,331 @@ public:
 
 private:
     Presets::Info info;
+};
+
+//==============================================================================
+// Deleting programs from an expansion: pick them (ticks), then a warning with the option to delete
+// the samples only they use. The archive is checked and rewritten on a background thread.
+class LibraryBrowser::DeletePanel : public juce::Component,
+                                    private juce::ListBoxModel
+{
+public:
+    DeletePanel (LibraryBrowser& b, const LibraryPack& p, const juce::StringArray& preselected)
+        : browser (b), packFile (p.file), packTitle (p.title), programs (p.programs)
+    {
+        for (auto& pr : programs)
+            ticked.push_back (preselected.contains (pr));
+
+        title.setFont (uiFont (17.0f, true));
+        title.setColour (juce::Label::textColourId, Colours::text);
+        message.setFont (uiFont (13.5f));
+        message.setColour (juce::Label::textColourId, Colours::text);
+        message.setJustificationType (juce::Justification::topLeft);
+        for (auto* l : { &title, &message })
+            addAndMakeVisible (l);
+
+        list.setModel (this);
+        list.setRowHeight (34);
+        list.setColour (juce::ListBox::backgroundColourId, Colours::panel);
+        list.setColour (juce::ListBox::outlineColourId, Colours::outline);
+        list.setOutlineThickness (1);
+        list.getViewport()->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
+        addAndMakeVisible (list);
+
+        orphansToggle.setColour (juce::ToggleButton::textColourId, Colours::text);
+        addChildComponent (orphansToggle);
+
+        allButton.onClick  = [this] { std::fill (ticked.begin(), ticked.end(), true);  updateChoose(); };
+        noneButton.onClick = [this] { std::fill (ticked.begin(), ticked.end(), false); updateChoose(); };
+        cancelButton.onClick = [this] { close(); };
+        okButton.onClick = [this] { next(); };
+        for (auto* btn : { &allButton, &noneButton, &cancelButton, &okButton })
+            addAndMakeVisible (btn);
+
+        showChoose();
+        if (auto first = std::find (ticked.begin(), ticked.end(), true); first != ticked.end())
+            list.scrollToEnsureRowIsOnscreen ((int) (first - ticked.begin()));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (Colours::background.withAlpha (0.75f));
+        paintPanel (g, box.toFloat());
+        if (stage == Working)
+        {
+            auto bar = box.reduced (24).removeFromBottom (60).removeFromTop (10).toFloat();
+            g.setColour (Colours::panelRaised);
+            g.fillRoundedRectangle (bar, 4.0f);
+            g.setColour (Colours::accent);
+            g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, progress)), 4.0f);
+        }
+    }
+
+    void resized() override
+    {
+        box = getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 24, 620), juce::jmin (getHeight() - 24, 560));
+        auto r = box.reduced (20);
+        title.setBounds (r.removeFromTop (28));
+        r.removeFromTop (6);
+        auto buttons = r.removeFromBottom (30);
+        okButton.setBounds (buttons.removeFromRight (150));
+        buttons.removeFromRight (8);
+        cancelButton.setBounds (buttons.removeFromRight (90));
+        allButton.setBounds (buttons.removeFromLeft (60));
+        buttons.removeFromLeft (6);
+        noneButton.setBounds (buttons.removeFromLeft (60));
+        r.removeFromBottom (12);
+        if (stage == Choose)
+        {
+            message.setBounds (r.removeFromTop (40));
+            list.setBounds (r);
+        }
+        else
+        {
+            if (orphansToggle.isVisible())
+                orphansToggle.setBounds (r.removeFromBottom (48));
+            message.setBounds (r);
+        }
+    }
+
+    // ListBoxModel
+    int getNumRows() override { return programs.size(); }
+
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool) override
+    {
+        if (row < 0 || row >= programs.size())
+            return;
+        bool on = ticked[(size_t) row];
+        auto r = juce::Rectangle<int> (width, height).reduced (8, 0);
+        auto boxArea = r.removeFromLeft (22).withSizeKeepingCentre (18, 18).toFloat();
+        g.setColour (on ? Colours::error : Colours::textDim);
+        g.drawRoundedRectangle (boxArea.reduced (0.5f), 3.0f, 1.3f);
+        if (on)
+        {
+            juce::Path tick;
+            tick.startNewSubPath (boxArea.getX() + 4.0f, boxArea.getCentreY());
+            tick.lineTo (boxArea.getX() + 7.5f, boxArea.getBottom() - 4.5f);
+            tick.lineTo (boxArea.getRight() - 4.0f, boxArea.getY() + 4.5f);
+            g.strokePath (tick, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        r.removeFromLeft (10);
+        auto folder = LibraryPack::folderOf (programs[row]);
+        if (folder.isNotEmpty())
+        {
+            g.setColour (Colours::textDim);
+            g.setFont (uiFont (13.0f));
+            g.drawText (folder, r.removeFromRight (juce::jmin (r.getWidth() / 2, 220)), juce::Justification::centredRight, true);
+        }
+        g.setColour (on ? Colours::text : Colours::textDim.interpolatedWith (Colours::text, 0.6f));
+        g.setFont (uiFont (16.0f));
+        g.drawText (LibraryPack::displayName (programs[row]), r, juce::Justification::centredLeft, true);
+    }
+
+    void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (row < 0 || row >= programs.size() || e.mouseWasDraggedSinceMouseDown())
+            return;
+        if (e.mods.isShiftDown() && lastClicked >= 0)
+        {
+            // Shift-click: the whole range takes the clicked row's new state
+            bool state = ! ticked[(size_t) row];
+            for (int i = juce::jmin (row, lastClicked); i <= juce::jmax (row, lastClicked); ++i)
+                ticked[(size_t) i] = state;
+        }
+        else
+            ticked[(size_t) row] = ! ticked[(size_t) row];
+        lastClicked = row;
+        updateChoose();
+    }
+
+private:
+    enum Stage { Choose, Checking, Confirm, Working };
+
+    juce::StringArray chosen() const
+    {
+        juce::StringArray c;
+        for (int i = 0; i < programs.size(); ++i)
+            if (ticked[(size_t) i])
+                c.add (programs[i]);
+        return c;
+    }
+
+    void showChoose()
+    {
+        stage = Choose;
+        title.setText ("Delete programs from " + packTitle, juce::dontSendNotification);
+        list.setVisible (true);
+        allButton.setVisible (true);
+        noneButton.setVisible (true);
+        orphansToggle.setVisible (false);
+        cancelButton.setEnabled (true);
+        updateChoose();
+        resized();
+    }
+
+    void updateChoose()
+    {
+        auto n = (int) std::count (ticked.begin(), ticked.end(), true);
+        message.setText ("Tick the programs to delete from " + packFile.getFileName() + " (shift-click ticks a range). "
+                         "You'll be asked to confirm.", juce::dontSendNotification);
+        okButton.setButtonText (n == 0 ? "Delete..." : "Delete " + juce::String (n) + "...");
+        okButton.setEnabled (n > 0);
+        list.repaint();
+    }
+
+    void next()
+    {
+        if (stage == Choose)
+            check();
+        else if (stage == Confirm)
+            run();
+    }
+
+    // Works out the orphaned samples on a background thread
+    void check()
+    {
+        stage = Checking;
+        list.setVisible (false);
+        allButton.setVisible (false);
+        noneButton.setVisible (false);
+        okButton.setEnabled (false);
+        message.setText ("Checking which samples the other programs use...", juce::dontSendNotification);
+        resized();
+
+        juce::Thread::launch ([file = packFile, programsToDelete = chosen(), safe = juce::Component::SafePointer<DeletePanel> (this)]
+        {
+            auto plan = std::make_shared<XpnEditor::Plan> (XpnEditor::makePlan (file, programsToDelete));
+            juce::MessageManager::callAsync ([safe, plan]
+            {
+                if (safe != nullptr)
+                    safe->showConfirm (*plan);
+            });
+        });
+    }
+
+    void showConfirm (const XpnEditor::Plan& p)
+    {
+        plan = p;
+        if (plan.error.isNotEmpty())
+        {
+            showError (plan.error);
+            return;
+        }
+        stage = Confirm;
+        auto n = plan.programs.size();
+        title.setText ("Delete " + juce::String (n) + (n == 1 ? " program?" : " programs?"), juce::dontSendNotification);
+        title.setColour (juce::Label::textColourId, Colours::error);
+        juce::StringArray names;
+        for (int i = 0; i < juce::jmin (n, 8); ++i)
+            names.add (LibraryPack::displayName (plan.programs[i]));
+        auto previews = plan.programFiles.size() - n;
+
+        juce::String text;
+        text << "Warning: this permanently changes the expansion " << packFile.getFileName() << ". "
+             << "Kaia rewrites the file without "
+             << names.joinIntoString (", ") << (n > names.size() ? " and " + juce::String (n - names.size()) + " more" : juce::String())
+             << (previews > 0 ? " (and " + juce::String (previews) + " preview render" + (previews == 1 ? ")" : "s)") : juce::String())
+             << ". This can't be undone: keep a copy of the .xpn if you may want them back.\n\n";
+        if (plan.orphanSamples.isEmpty())
+            text << "Every sample of these programs is also used by other programs, so all samples are kept.";
+        else if (! plan.unreadable.isEmpty())
+            text << plan.orphanSamples.size() << " samples seem to be used only by these programs, but "
+                 << plan.unreadable.size() << " other program" << (plan.unreadable.size() == 1 ? "" : "s")
+                 << " couldn't be read, so Kaia can't tell whether they use them: all samples are kept.";
+        else
+            text << plan.orphanSamples.size() << " sample" << (plan.orphanSamples.size() == 1 ? " is" : "s are")
+                 << " used only by these programs.";
+        message.setText (text, juce::dontSendNotification);
+
+        orphansToggle.setButtonText ("Also delete the " + juce::String (plan.orphanSamples.size()) + " sample"
+                                     + (plan.orphanSamples.size() == 1 ? "" : "s") + " no other program uses ("
+                                     + XpnEditor::describeSize (plan.orphanBytes) + ")");
+        orphansToggle.setToggleState (false, juce::dontSendNotification);
+        orphansToggle.setVisible (plan.canDeleteOrphans());
+        okButton.setButtonText ("Delete");
+        okButton.setColour (juce::TextButton::buttonColourId, Colours::error.withAlpha (0.35f));
+        okButton.setEnabled (true);
+        resized();
+    }
+
+    void run()
+    {
+        stage = Working;
+        bool withOrphans = orphansToggle.isVisible() && orphansToggle.getToggleState();
+        orphansToggle.setEnabled (false);
+        okButton.setEnabled (false);
+        cancelButton.setEnabled (false);
+        title.setText ("Deleting...", juce::dontSendNotification);
+        message.setText ("Rewriting " + packFile.getFileName() + ". Please wait: the expansion isn't changed until the new file is complete.",
+                         juce::dontSendNotification);
+        progress = 0.0f;
+        repaint();
+
+        juce::Thread::launch ([p = plan, withOrphans, safe = juce::Component::SafePointer<DeletePanel> (this)]
+        {
+            juce::String error;
+            auto lastShown = std::make_shared<std::atomic<int>> (-1);
+            bool ok = XpnEditor::apply (p, withOrphans, error, [safe, lastShown] (float f)
+            {
+                auto percent = (int) (f * 100.0f);
+                if (lastShown->exchange (percent) != percent)
+                    juce::MessageManager::callAsync ([safe, f] { if (safe != nullptr) { safe->progress = f; safe->repaint(); } });
+            });
+            juce::MessageManager::callAsync ([safe, ok, error]
+            {
+                if (safe == nullptr)
+                    return;
+                if (ok)
+                    safe->finished();
+                else
+                    safe->showError (error);
+            });
+        });
+    }
+
+    void finished()
+    {
+        browser.library->rescan();
+        close();
+    }
+
+    void showError (const juce::String& text)
+    {
+        stage = Confirm;
+        title.setText ("Couldn't delete", juce::dontSendNotification);
+        message.setText (text, juce::dontSendNotification);
+        orphansToggle.setVisible (false);
+        okButton.setVisible (false);
+        cancelButton.setEnabled (true);
+        cancelButton.setButtonText ("Close");
+        resized();
+    }
+
+    void close()
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<LibraryBrowser> (&browser)]
+        {
+            if (safe != nullptr)
+                safe->deletePanel = nullptr;
+        });
+        setVisible (false);
+    }
+
+    LibraryBrowser& browser;
+    juce::File packFile;
+    juce::String packTitle;
+    juce::StringArray programs;
+    std::vector<bool> ticked;
+    int lastClicked = -1;
+    Stage stage = Choose;
+    XpnEditor::Plan plan;
+    float progress = 0.0f;
+
+    juce::Rectangle<int> box;
+    juce::Label title, message;
+    juce::ListBox list;
+    juce::ToggleButton orphansToggle;
+    juce::TextButton allButton { "All" }, noneButton { "None" }, cancelButton { "Cancel" }, okButton { "Delete..." };
 };
 
 //==============================================================================
@@ -932,6 +1283,7 @@ LibraryBrowser::LibraryBrowser (KaiaProcessor& p) : processor (p)
     addAndMakeVisible (scrollBar);
     scroller = std::make_unique<KineticScroller> (*tree.getViewport(), tree, &scrollBar);
     tree.addMouseListener (this, true);
+    tree.setMultiSelectEnabled (true);
 
     tiles = std::make_unique<TileView> (*this);
     addChildComponent (*tiles);
@@ -1272,6 +1624,49 @@ void LibraryBrowser::resized()
     r.removeFromRight (2);
     tree.setBounds (r);
     scroller->syncScrollBar();
+    if (deletePanel != nullptr)
+        deletePanel->setBounds (getLocalBounds());
+}
+
+bool LibraryBrowser::keyPressed (const juce::KeyPress& key)
+{
+    if ((key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) && ! tileMode && deletePanel == nullptr)
+    {
+        if (auto* item = dynamic_cast<ProgramItem*> (tree.getSelectedItem (0)))
+        {
+            auto selected = selectedProgramsOf (item->pack().file);
+            if (item->pack().isArchive && ! item->pack().isProtected && ! selected.isEmpty())
+            {
+                showDeletePrograms (item->packNumber(), selected);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+juce::StringArray LibraryBrowser::selectedProgramsOf (const juce::File& packFile) const
+{
+    juce::StringArray list;
+    for (int i = 0; i < tree.getNumSelectedItems(); ++i)
+        if (auto* item = dynamic_cast<ProgramItem*> (tree.getSelectedItem (i)))
+            if (item->pack().file == packFile)
+                list.addIfNotAlreadyThere (item->pack().programs[item->programNumber()]);
+    return list;
+}
+
+void LibraryBrowser::showDeletePrograms (int packIndex, const juce::StringArray& preselected)
+{
+    if (index == nullptr || packIndex < 0 || packIndex >= (int) index->packs.size())
+        return;
+    auto& pack = index->packs[(size_t) packIndex];
+    if (! pack.isArchive || pack.isProtected)
+        return;
+    processor.stopPreview();
+    previewKey.clear();
+    deletePanel = std::make_unique<DeletePanel> (*this, pack, preselected);
+    addAndMakeVisible (*deletePanel);
+    deletePanel->setBounds (getLocalBounds());
 }
 
 void LibraryBrowser::setTileMode (bool shouldShowTiles, bool save)
@@ -1368,6 +1763,8 @@ void LibraryBrowser::mouseUp (const juce::MouseEvent& e)
     if (pending.isEmpty() || scroller->pressIsScrolling() || e.getDistanceFromDragStart() >= 12
         || (e.getNumberOfClicks() > 1 && button == Item::noButton))
         return;
+    if (button == Item::noButton && (e.mods.isCommandDown() || e.mods.isShiftDown()))
+        return;     // ctrl/shift-click only changes the selection (several programs, to delete them)
     if (auto* treeItem = tree.findItemFromIdentifierString (pending))
     {
         if (auto* item = dynamic_cast<Item*> (treeItem))

@@ -77,6 +77,7 @@ set(KAIA_CORE_SOURCES
     Source/Formats/PgmParser.cpp
     Source/Formats/KitLoader.cpp
     Source/Formats/Library.cpp
+    Source/Formats/XpnEditor.cpp
     Source/Engine/SincTable.cpp
     Source/Engine/KitRuntime.cpp
     Source/Engine/SamplerEngine.cpp)

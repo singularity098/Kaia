@@ -29,7 +29,7 @@ list(APPEND DEFS JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_STANDALONE_APPLICAT
 set(KAIA_SOURCES
     Model/Kit.cpp Model/TriggerMap.cpp Model/Loop.cpp Model/Keys.cpp Model/LoopTemplates.cpp Model/UserFiles.cpp
     Formats/ZipReader.cpp Formats/SampleSource.cpp Formats/SndDecoder.cpp Formats/XpmParser.cpp
-    Formats/PgmParser.cpp Formats/KitLoader.cpp Formats/Library.cpp
+    Formats/PgmParser.cpp Formats/KitLoader.cpp Formats/Library.cpp Formats/XpnEditor.cpp
     Engine/SincTable.cpp Engine/KitRuntime.cpp Engine/SamplerEngine.cpp PluginProcessor.cpp)
 list(TRANSFORM KAIA_SOURCES PREPEND ${KAIA_ROOT}/Source/)
 

@@ -268,11 +268,13 @@ data class LibraryPackInfo(
 data class LibraryItem(
     val pack: Int, val item: Int, val name: String, val folder: String, val ref: String,
     val key: String, val fav: Boolean, val preview: String, val packTitle: String,
+    /** Path inside the pack (archive entry for .xpn files) */
+    val path: String = "",
 ) {
     companion object {
         fun from(o: JSONObject) = LibraryItem(
             o.optInt("pack"), o.optInt("item"), o.optString("name"), o.optString("folder"), o.optString("ref"),
-            o.optString("key"), o.optBoolean("fav"), o.optString("preview"), o.optString("packTitle"),
+            o.optString("key"), o.optBoolean("fav"), o.optString("preview"), o.optString("packTitle"), o.optString("path"),
         )
         fun list(a: JSONArray?) = a.objects { from(it) }
     }

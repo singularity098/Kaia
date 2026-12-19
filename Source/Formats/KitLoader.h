@@ -1,6 +1,8 @@
 #pragma once
 
 #include "SampleSource.h"
+#include <map>
+#include <set>
 
 namespace kaia
 {
@@ -38,6 +40,11 @@ namespace KitLoader
 
     // Parses a program and resolves its sample names to files. Does not decode audio.
     bool parseProgram (const ProgramLocation& location, Kit& kit, juce::StringArray& warnings, juce::String& error);
+
+    // Every program of an .xpn (by entry name) with the sample entries it plays, resolved as for
+    // loading. Programs that can't be read are left out and listed in `unreadable`.
+    std::map<juce::String, std::set<juce::String>> samplesOfArchivePrograms (const juce::File& xpn, juce::StringArray& unreadable,
+                                                                            juce::String& error);
 
     // Builds a kit from loose audio files: one sample per pad.
     Kit kitFromAudioFiles (juce::Array<juce::File> files, const juce::String& name);

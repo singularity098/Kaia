@@ -22,6 +22,8 @@ public:
         int  method    = 0;
         int  flags     = 0;
         bool encrypted = false;
+        juce::uint64 centralOffset = 0;   // where its central directory record starts in the file
+        int centralLength = 0;            // ...and its length (header, name, extra field, comment)
         bool isDirectory() const noexcept { return name.endsWithChar ('/'); }
     };
 
@@ -38,6 +40,10 @@ public:
     // Reads and decompresses a whole entry into memory.
     bool readEntry (int index, juce::MemoryBlock& out, juce::String& errorOut) const;
 
+    // The central directory's position and the archive comment (for ZipRewriter)
+    juce::uint64 getCentralDirectoryOffset() const noexcept   { return cdStart; }
+    const juce::MemoryBlock& getComment() const noexcept      { return comment; }
+
     // Shared, cached readers so the central directory of a big archive is parsed only once.
     static std::shared_ptr<ZipReader> open (const juce::File& archive);
 
@@ -50,6 +56,8 @@ private:
     juce::String error;
     bool valid = false;
     int numEncrypted = 0;
+    juce::uint64 cdStart = 0;
+    juce::MemoryBlock comment;
 };
 
 }

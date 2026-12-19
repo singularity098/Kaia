@@ -92,6 +92,14 @@ namespace
         return a.compareNatural (b);
     }
 
+    bool parseProgramBytes (const juce::String& name, const juce::MemoryBlock& data, Kit& kit, juce::StringArray& warnings, juce::String& error)
+    {
+        auto* bytes = static_cast<const juce::uint8*> (data.getData());
+        if (extensionOf (name) == "pgm" || (data.getSize() > 2 && bytes[0] == 0x07))
+            return parsePgm (data, kit, warnings, error);
+        return parseXpm (data, kit, warnings, error);
+    }
+
     // Resolves sample names using an index; returns the number of unresolved layers
     int resolveWith (Kit& kit, const SampleIndex& index, const juce::String& nearFolder, bool onlyMissing)
     {
@@ -392,17 +400,7 @@ bool KitLoader::parseProgram (const ProgramLocation& location, Kit& kit, juce::S
         }
     }
 
-    auto name = location.inArchive() ? location.entry : location.file.getFileName();
-    auto ext = extensionOf (name);
-    auto* bytes = static_cast<const juce::uint8*> (data.getData());
-
-    bool ok;
-    if (ext == "pgm" || (data.getSize() > 2 && bytes[0] == 0x07))
-        ok = parsePgm (data, kit, warnings, error);
-    else
-        ok = parseXpm (data, kit, warnings, error);
-
-    if (! ok)
+    if (! parseProgramBytes (location.inArchive() ? location.entry : location.file.getFileName(), data, kit, warnings, error))
         return false;
 
     kit.sourcePath = location.toString();
@@ -442,6 +440,42 @@ bool KitLoader::parseProgram (const ProgramLocation& location, Kit& kit, juce::S
             l.fileHint = {};
 
     return true;
+}
+
+std::map<juce::String, std::set<juce::String>> KitLoader::samplesOfArchivePrograms (const juce::File& xpn, juce::StringArray& unreadable,
+                                                                                    juce::String& error)
+{
+    std::map<juce::String, std::set<juce::String>> result;
+    auto zip = ZipReader::open (xpn);
+    if (! zip->isValid())
+    {
+        error = zip->getError();
+        return result;
+    }
+
+    auto index = SampleIndex::forArchive (*zip);     // built once, not once per program
+    for (int i = 0; i < (int) zip->getEntries().size(); ++i)
+    {
+        auto& e = zip->getEntries()[(size_t) i];
+        if (e.isDirectory() || isJunkEntry (e.name) || ! isProgramFileName (e.name))
+            continue;
+
+        juce::MemoryBlock data;
+        juce::String err;
+        juce::StringArray warnings;
+        Kit kit;
+        if (e.encrypted || ! zip->readEntry (i, data, err) || ! parseProgramBytes (e.name, data, kit, warnings, err))
+        {
+            unreadable.add (e.name);
+            continue;
+        }
+        resolveWith (kit, index, ProgramLocation { xpn, e.name }.folderKey(), false);
+        auto& used = result[e.name];
+        for (auto& ref : kit.allSampleRefs())
+            if (ref.isInArchive())
+                used.insert (ref.entry);
+    }
+    return result;
 }
 
 Kit KitLoader::kitFromAudioFiles (juce::Array<juce::File> files, const juce::String& name)
