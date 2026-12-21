@@ -88,16 +88,9 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             KText("Applies the next time the pads are shown.", style = Kaia.type.small, color = c.textDim)
         }
 
-        Section("About") {
-            KText("Kaia ${BuildConfig.VERSION_NAME}", style = Kaia.type.label)
-            KText("Drum sampler for MPC programs and expansions (XPM, XPN, PGM). The same engine as the desktop plugin.",
-                  style = Kaia.type.small, color = c.textDim, maxLines = 3)
-            KText("Settings, presets and drum maps: ${KaiaStore.configDir.absolutePath}", style = Kaia.type.small, color = c.textDim, maxLines = 3)
-            Spacer(Modifier.height(10.dp))
-            var about by remember { mutableStateOf(false) }
-            KButton("About Kaia", { about = true })
-            if (about) AboutDialog { about = false }
-        }
+        var about by remember { mutableStateOf(false) }
+        KButton("About Kaia", { about = true })
+        if (about) AboutDialog { about = false }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -110,6 +103,8 @@ internal fun AboutDialog(onDismiss: () -> Unit) {
     KDialog(onDismiss, "Kaia", content = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             KText("Version ${BuildConfig.VERSION_NAME}", style = Kaia.type.small, color = c.textDim)
+            Spacer(Modifier.height(8.dp))
+            KText("A drum sampler for MPC programs and expansions", style = Kaia.type.small, color = c.textDim, maxLines = 2)
             Spacer(Modifier.height(16.dp))
             KText("Free software by", style = Kaia.type.small, color = c.textDim)
             Spacer(Modifier.height(8.dp))
@@ -117,6 +112,8 @@ internal fun AboutDialog(onDismiss: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             KText("Kaia's own code is under the MIT license. The app as a whole is under the AGPL 3, because it is built with JUCE.",
                   style = Kaia.type.small, color = c.textDim, maxLines = 4)
+            Spacer(Modifier.height(8.dp))
+            KText("Settings, presets and drum maps: ${KaiaStore.configDir.absolutePath}", style = Kaia.type.small, color = c.textDim, maxLines = 3)
         }
     }, buttons = {
         KButton("Kaia on GitHub", { runCatching { uri.openUri("https://github.com/singularity098/kaia") } })

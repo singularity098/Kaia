@@ -616,5 +616,5 @@ no ID depends on it), manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bund
 
 ## Lunar Magma, About and the license
 
-- Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). The About dialog shows its logo in the theme's highlight: on the desktop from the end of Settings (`Source/UI/AboutPanel`, over the settings), on Android from Settings → About (`ui/LunarMagma.kt`). The README uses `Resources/Logo/lunar-magma/`, which the release archive ships too.
+- Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). The About dialog shows its logo in the theme's highlight: on the desktop from the end of Settings (`Source/UI/AboutPanel`, over the settings), on Android from Settings → About (`ui/LunarMagma.kt`). The README uses `Resources/Logo/lunar-magma/`, which the release archive ships too. Everything about the app (version, credits, paths, disclaimers) is in the dialog: Settings has only the button, no About section around it (owner, 2026-12-21).
 - Kaia's own code is MIT (`LICENSE`), but the built plugin and app as a whole are under the AGPL 3 (`licenses/AGPL-3.0.txt`, shipped in every package) because of JUCE. Keep saying so in the README and the About dialogs, and don't promise MIT for the binaries (a commercial JUCE license would change that).
