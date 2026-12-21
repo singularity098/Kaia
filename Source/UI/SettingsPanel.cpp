@@ -322,6 +322,8 @@ SettingsPanel::SettingsPanel (KaiaProcessor& p) : processor (p)
     // Files
     showConfigButton.onClick = [] { UserFiles::configDirectory().createDirectory(); UserFiles::configDirectory().revealToUser(); };
     content.addAndMakeVisible (showConfigButton);
+    aboutButton.onClick = [this] { showAbout (true); };
+    content.addAndMakeVisible (aboutButton);
 
     library->addChangeListener (this);
     processor.addChangeListener (this);
@@ -358,7 +360,27 @@ void SettingsPanel::visibilityChanged()
     {
         stopLearning();
         stopTimer();
+        showAbout (false);
     }
+}
+
+void SettingsPanel::showAbout (bool shouldShow)
+{
+    if (! shouldShow)
+    {
+        about.reset();
+        return;
+    }
+    about = std::make_unique<AboutPanel>();
+    // Later: the panel must not go while its own button is being handled
+    about->onClose = [safe = juce::Component::SafePointer<SettingsPanel> (this)]
+    {
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->showAbout (false); });
+    };
+    addAndMakeVisible (*about);
+    about->setBounds (getLocalBounds());
+    if (about->isShowing())
+        about->grabKeyboardFocus();
 }
 
 void SettingsPanel::timerCallback()
@@ -638,6 +660,8 @@ void SettingsPanel::resized()
     closeButton.setBounds (top.removeFromRight (64).withHeight (26));
     r.removeFromTop (4);
     viewport.setBounds (r);
+    if (about != nullptr)
+        about->setBounds (getLocalBounds());
 
     auto w = r.getWidth() - viewport.getScrollBarThickness() - 4;
     int y = 0;
@@ -708,6 +732,8 @@ void SettingsPanel::resized()
     auto cfg = row (58);
     showConfigButton.setBounds (cfg.removeFromRight (60).withHeight (26));
     configPath.setBounds (cfg);
+    y += 10;
+    aboutButton.setBounds (row (26).withWidth (100));
     y += 8;
 
     content.setSize (w, y);

@@ -432,7 +432,9 @@ checklist.
 
 ## License
 
-Kaia is free software under the GNU Affero General Public License v3 (see `LICENSE`). It uses
+Kaia's own code is under the [MIT license](LICENSE). The plugin and the app as a whole are under
+the GNU Affero General Public License v3
+([licenses/AGPL-3.0.txt](licenses/AGPL-3.0.txt)), because they are built with JUCE. Kaia uses
 JUCE (AGPLv3), the VST3 SDK (GPLv3 option), the LV2 headers (ISC), CLAP with
 clap-juce-extensions (MIT), Google's Oboe on Android (Apache 2.0), and the Jost and IBM Plex Mono
 fonts (SIL Open Font License). The logo's wordmark is drawn from the Michroma font (SIL Open Font
@@ -440,3 +442,11 @@ License). See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 MPC is a trademark of inMusic Brands. Kaia is an independent project, not affiliated with or
 endorsed by Akai Professional or inMusic.
+
+<p align="center">
+  <sub>Kaia is free software by</sub><br><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Resources/Logo/lunar-magma/lunar-magma-dark.svg">
+    <img src="Resources/Logo/lunar-magma/lunar-magma-light.svg" alt="Lunar Magma" width="200">
+  </picture>
+</p>

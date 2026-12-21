@@ -445,7 +445,7 @@ Plugin binaries (Linux, headless):
    hidden shim to `cmake/glibc_compat.c` rather than raising the baseline.
 3. Package `Kaia-<version>-linux-x86_64/` (packages are named `<App>-<version>-<platform>-<architecture>`): `VST3/ LV2/ CLAP/ Standalone/`
    (the standalone binary renamed to lowercase `kaia`, as installed by install.sh; strip the binaries with
-   `strip --strip-unneeded`), `install.sh`, `README.md`, `LICENSE`, `THIRD_PARTY.md`,
+   `strip --strip-unneeded`), `install.sh`, `README.md`, `LICENSE`, `licenses/AGPL-3.0.txt`, `THIRD_PARTY.md`,
    `docs/editor.png`, `Resources/Logo/kaia-logo-*.svg` (README header), `icons/`
    (`Resources/Logo/kaia-app-icon-*.png`, used by install.sh), and `Kaia Demo Kit.xpn` from
    `tools/make_demo_pack.py`. The CI Linux job produces the same archive as an artifact.
@@ -525,7 +525,8 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
 
 ## Plugin identity (don't change casually: hosts key saved projects on these)
 
-Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
+Product "Kaia", developer shown in hosts "Lunar Magma" (owner, 2026-12-21; was "Kaia": only a name,
+no ID depends on it), manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
 `io.github.singularity098.kaia`, LV2 URI `https://github.com/singularity098/kaia`, CLAP id
 `io.github.singularity098.kaia`. Plugin state root element `KaiaState` (version 1).
 
@@ -612,3 +613,8 @@ Product "Kaia", manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
   when scrolled past), kept downscaled (<= 512 px, at most 160 covers) and each tile is drawn once
   into an image at the screen scale. View mode and columns: settings `libraryView`, `libraryColumns`.
   `KaiaUiSnapshot` writes library-tiles.png; `KAIA_SNAPSHOT_BENCH=1` prints the list's paint time.
+
+## Lunar Magma, About and the license
+
+- Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). The About dialog shows its logo in the theme's highlight: on the desktop from the end of Settings (`Source/UI/AboutPanel`, over the settings), on Android from Settings → About (`ui/LunarMagma.kt`). The README uses `Resources/Logo/lunar-magma/`, which the release archive ships too.
+- Kaia's own code is MIT (`LICENSE`), but the built plugin and app as a whole are under the AGPL 3 (`licenses/AGPL-3.0.txt`, shipped in every package) because of JUCE. Keep saying so in the README and the About dialogs, and don't promise MIT for the binaries (a commercial JUCE license would change that).

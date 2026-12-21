@@ -1,13 +1,15 @@
 package io.github.singularity098.kaia
 
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.singularity098.kaia.engine.KaiaStore
 import io.github.singularity098.kaia.engine.NativeTest
+import io.github.singularity098.kaia.ui.AboutDialog
 import io.github.singularity098.kaia.ui.KaiaRoot
 import io.github.singularity098.kaia.ui.theme.KaiaTheme
 import org.junit.Before
@@ -70,6 +72,14 @@ class PhoneScreenshots : ScreenshotBase("phone") {
     @Test fun themes() {
         show(theme = 5, tint = true)
         shot("pads-synthwave")
+    }
+
+    // On its own: the Settings screen never goes idle here, so it can't be scrolled and tapped.
+    @Test fun about() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { KaiaTheme(1, false) { AboutDialog {} } }
+        settle()
+        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/phone-about.png")
     }
 }
 

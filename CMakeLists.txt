@@ -97,6 +97,7 @@ set(KAIA_PLUGIN_SOURCES
     Source/UI/KineticScroller.cpp
     Source/UI/LibraryBrowser.cpp
     Source/UI/FileBrowser.cpp
+    Source/UI/AboutPanel.cpp
     Source/UI/SettingsPanel.cpp
     Source/UI/LoopEditor.cpp
     Source/UI/PluginEditor.cpp)
@@ -132,7 +133,8 @@ set(KAIA_COMMON_DEFS
     JUCE_DISPLAY_SPLASH_SCREEN=0
     JUCE_REPORT_APP_USAGE=0
     JUCE_STRICT_REFCOUNTEDPOINTER=1
-    JUCE_VST3_CAN_REPLACE_VST2=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    KAIA_VERSION_STRING="${PROJECT_VERSION}")
 
 # ---------------------------------------------------------------------------
 # Plugin
@@ -147,7 +149,7 @@ else()
 endif()
 
 juce_add_plugin(Kaia
-    COMPANY_NAME                "Kaia"
+    COMPANY_NAME                "Lunar Magma"
     COMPANY_WEBSITE             "https://github.com/singularity098/kaia"
     BUNDLE_ID                   "io.github.singularity098.kaia"
     PLUGIN_MANUFACTURER_CODE    Kaia

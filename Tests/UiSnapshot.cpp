@@ -403,6 +403,14 @@ int main (int argc, char** argv)
         viewport->setViewPosition (0, viewport->getViewedComponent()->getHeight());
         pump (300);
         save (*editor, outDir.getChildFile ("settings-themes.png"));
+        // The About card over the settings: about.png
+        if (auto* settings = dynamic_cast<SettingsPanel*> (viewport->getParentComponent()))
+        {
+            settings->showAbout (true);
+            pump (300);
+            save (*editor, outDir.getChildFile ("about.png"));
+            settings->showAbout (false);
+        }
         viewport->setViewPosition (0, 0);
     }
 

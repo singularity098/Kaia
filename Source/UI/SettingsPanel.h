@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AboutPanel.h"
 #include "LookAndFeel.h"
 #include "../PluginProcessor.h"
 
@@ -25,6 +26,7 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
     void visibilityChanged() override;
+    void showAbout (bool shouldShow);     // the About card, over the settings
 
 private:
     class ThemePicker;
@@ -71,6 +73,8 @@ private:
     juce::ToggleButton zoomToggle { "Enlarge everything in big windows (full screen)" };
     juce::Label configPath;
     juce::TextButton showConfigButton { "Show" };
+    juce::TextButton aboutButton { "About Kaia" };
+    std::unique_ptr<AboutPanel> about;
 
     std::unique_ptr<juce::AlertWindow> dialog;
     juce::OwnedArray<juce::Label> headings;
