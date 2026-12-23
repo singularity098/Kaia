@@ -73,6 +73,8 @@ private:
     juce::ToggleButton zoomToggle { "Enlarge everything in big windows (full screen)" };
     juce::Label configPath;
     juce::TextButton showConfigButton { "Show" };
+    juce::ToggleButton updateToggle { "Check for updates once a day" };
+    juce::ToggleButton devToggle { "Include development builds" };
     juce::TextButton aboutButton { "About Kaia" };
     std::unique_ptr<AboutPanel> about;
 

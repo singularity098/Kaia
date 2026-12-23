@@ -142,6 +142,7 @@ KaiaEditor::KaiaEditor (KaiaProcessor& p)
     settingsPanel.onChooseFilesFolder = [this] { chooseFilesFolder(); };
     settingsPanel.onThemeChanged = [this] { themeChanged(); };
     content.addChildComponent (settingsPanel);
+    content.addChildComponent (updateNotice);
     settings().addChangeListener (this);
 
     processor.addChangeListener (this);
@@ -537,6 +538,11 @@ void KaiaEditor::layoutContent()
     files.setBounds (body);
     settingsPanel.setBounds (body);
     loopEditor.setBounds (body);
+
+    // Over the bottom of the body, above the footer
+    updateNotice.setBounds (content.getLocalBounds().withSizeKeepingCentre (juce::jmin (440, content.getWidth() - 24), 40)
+                                .withBottomY (footerArea.getY() - 10));
+    updateNotice.setAlwaysOnTop (true);
 }
 
 //==============================================================================

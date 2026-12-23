@@ -1,5 +1,6 @@
 #pragma once
 
+#include "UpdateNotice.h"
 #include "LookAndFeel.h"
 #include "PadGrid.h"
 #include "PadEditor.h"
@@ -129,6 +130,7 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::SharedResourcePointer<SharedSettings> sharedSettings;
+    UpdateNotice updateNotice;
     juce::PropertiesFile& settings() { return sharedSettings->get(); }
     std::unique_ptr<juce::AlertWindow> presetDialog;
     juce::ComponentBoundsConstrainer constrainer;

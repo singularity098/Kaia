@@ -5,6 +5,7 @@
 // MPC1000 / MPC2000XL / MPC3000), loads them, renders MIDI through the engine and checks the audio.
 
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "Model/UpdateCheck.h"
 #include "Formats/KitLoader.h"
 #include "Formats/Parsers.h"
 #include "Formats/SndDecoder.h"
@@ -1002,6 +1003,36 @@ static void testPgm3000()
 }
 
 //==============================================================================
+static void testUpdateCheck()
+{
+    SECTION ("update check");
+    CHECK (Update::versionLine ("1.0.0", 0, "local") == juce::String::fromUTF8 ("Version 1.0.0 \xc2\xb7 Local build"), "local line");
+    CHECK (Update::versionLine ("1.0.0", 80, "dev") == juce::String::fromUTF8 ("Version 1.0.0 \xc2\xb7 Build 80 \xc2\xb7 Dev"), "dev line");
+    CHECK (Update::versionLine ("1.0.0", 80, "release") == juce::String::fromUTF8 ("Version 1.0.0 \xc2\xb7 Build 80"), "release line");
+    CHECK (! Update::parse ("nonsense") && ! Update::parse ("{\"version\":\"<x>\",\"build\":3}"), "bad build.json");
+    auto p = Update::parse ("{\"version\":\"1.0.0\",\"build\":81,\"channel\":\"dev\"}");
+    CHECK (p && p->build == 81, "build.json read");
+    CHECK (Update::isNewer (*p, 80, "1.0.0") && ! Update::isNewer (*p, 81, "1.0.0") && ! Update::isNewer (*p, 90, "1.0.0"),
+           "only later builds");
+    CHECK (! Update::isNewer (*p, 0, "1.0.0") && Update::isNewer (*p, 0, "0.9.0"), "local builds go by version");
+
+    juce::PropertiesFile::Options o;
+    juce::PropertiesFile s (workDir.getChildFile ("update-check.settings"), o);
+    CHECK (Update::enabled (s) == (Update::build() > 0), "off by default in local builds");
+    CHECK (! Update::takeTurn (s, 1000000) || Update::build() > 0, "no check while off");
+    Update::setEnabled (s, true);
+    Update::setDevChannel (s, false);
+    CHECK (Update::takeTurn (s, 2000000) && ! Update::takeTurn (s, 2000100) && Update::takeTurn (s, 2100000), "once a day");
+    CHECK (Update::jsonUrl (s).endsWith ("/releases/latest/download/build.json"), "release address");
+    Update::store (s, false, *p);
+    CHECK (Update::notice (s, 80, "1.0.0") == "Kaia 1.0.0 build 81 is out", "notice");
+    CHECK (Update::notice (s, 81, "1.0.0").isEmpty(), "nothing for the same build");
+    Update::dismiss (s);
+    CHECK (Update::notice (s, 80, "1.0.0").isEmpty(), "dismissed");
+    Update::setDevChannel (s, true);
+    CHECK (Update::pageUrl (s).endsWith ("/releases/tag/dev"), "dev page");
+}
+
 static void testKeygroup()
 {
     SECTION ("XPM keygroup program");
@@ -2835,6 +2866,7 @@ int main (int argc, char** argv)
     testLoopFeatures();
     testLibrary();
     testUserFiles();
+    testUpdateCheck();
     testRealFiles (realData);
     testPerformance();
 

@@ -43,6 +43,11 @@ android {
         targetSdk = 35
         versionCode = kaiaVersionCode
         versionName = kaiaVersion
+        // What About says: CI's build number (APP_BUILD) and channel (APP_CHANNEL), or a local build.
+        val appBuild = System.getenv("APP_BUILD")
+        val devSuffix = if (System.getenv("APP_CHANNEL") == "dev") " · Dev" else ""
+        val versionLine = "Version $projectVersion · " + if (appBuild.isNullOrEmpty()) "Local build" else "Build $appBuild$devSuffix"
+        buildConfigField("String", "VERSION_LINE", "\"$versionLine\"")
 
         ndk { abiFilters += abis }
         externalNativeBuild {

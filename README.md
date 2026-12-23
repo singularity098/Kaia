@@ -32,6 +32,18 @@
 * Real-time safe engine: no locks or memory allocation on the audio thread, every sample in RAM,
   high-quality windowed-sinc resampling. About 4–5% of one 2.1 GHz core for 50 simultaneous voices.
 
+## Downloads
+
+No GitHub account needed:
+
+- [Latest release](https://github.com/singularity098/kaia/releases/latest)
+- [Development build](https://github.com/singularity098/kaia/releases/tag/dev): the newest code, less tested
+
+Once a day, while its window is open, the plugin or standalone app looks whether there's a newer
+build and shows a notice that opens its release page; turn that off or pick development builds in
+Settings. It never downloads or installs anything (on Linux it asks with `curl`). The Android app has
+no network access, so it doesn't check: look at the pages above.
+
 ## Get it
 
 ### Prebuilt Linux binaries

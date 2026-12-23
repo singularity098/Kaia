@@ -102,7 +102,7 @@ internal fun AboutDialog(onDismiss: () -> Unit) {
     val uri = LocalUriHandler.current
     KDialog(onDismiss, "Kaia", content = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            KText("Version ${BuildConfig.VERSION_NAME}", style = Kaia.type.small, color = c.textDim)
+            KText(BuildConfig.VERSION_LINE, style = Kaia.type.small, color = c.textDim)
             Spacer(Modifier.height(8.dp))
             KText("A drum sampler for MPC programs and expansions", style = Kaia.type.small, color = c.textDim, maxLines = 2)
             Spacer(Modifier.height(16.dp))

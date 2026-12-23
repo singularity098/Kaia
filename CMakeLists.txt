@@ -70,6 +70,7 @@ set(KAIA_CORE_SOURCES
     Source/Model/Keys.cpp
     Source/Model/LoopTemplates.cpp
     Source/Model/UserFiles.cpp
+    Source/Model/UpdateCheck.cpp
     Source/Formats/ZipReader.cpp
     Source/Formats/SampleSource.cpp
     Source/Formats/SndDecoder.cpp
@@ -98,6 +99,7 @@ set(KAIA_PLUGIN_SOURCES
     Source/UI/LibraryBrowser.cpp
     Source/UI/FileBrowser.cpp
     Source/UI/AboutPanel.cpp
+    Source/UI/UpdateNotice.cpp
     Source/UI/SettingsPanel.cpp
     Source/UI/LoopEditor.cpp
     Source/UI/PluginEditor.cpp)
@@ -123,7 +125,18 @@ if(KAIA_BUILD_PLUGIN OR KAIA_BUILD_HOST_TEST)
             Resources/Logo/kaia-wordmark.svg)
 endif()
 
+# Which build this is, for About and the update check: CI sets APP_BUILD (its run number) and
+# APP_CHANNEL (release or dev); without them it's a local build. Hosts only get the version.
+set(KAIA_BUILD_NUMBER 0)
+set(KAIA_CHANNEL local)
+if("$ENV{APP_BUILD}" MATCHES "^[0-9]+$" AND "$ENV{APP_CHANNEL}" MATCHES "^(release|dev)$")
+    set(KAIA_BUILD_NUMBER $ENV{APP_BUILD})
+    set(KAIA_CHANNEL $ENV{APP_CHANNEL})
+endif()
+
 set(KAIA_COMMON_DEFS
+    KAIA_BUILD_NUMBER=${KAIA_BUILD_NUMBER}
+    KAIA_CHANNEL="${KAIA_CHANNEL}"
     JUCE_USE_XINPUT=0           # JUCE 9 Linux multitouch: off, touch keeps arriving as mouse events (see CLAUDE.md)
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

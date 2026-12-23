@@ -46,7 +46,7 @@ The owner built this to replace Kontakt Player for drum libraries because Kontak
   unclear whether something belongs on both, ask.
 * When finishing, say which platforms the change covers.
 * Known, intended differences: see "Not on Android" under Android below (aux outputs, DAW sync,
-  MIDI file drag (Share instead), pad on/off), plus the Android-only audio settings and latency
+  MIDI file drag (Share instead), pad on/off, the update check), plus the Android-only audio settings and latency
   test.
 
 ## Layout
@@ -522,6 +522,20 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   stubs, `NativeTest.pump/render`); Robolectric runs `EngineTest` and the Roborazzi screenshot
   tests against it (android/README.md). Run them after changing the bridge or the UI and look at the
   PNGs. The emulator needs KVM, which the agent sandbox doesn't have.
+
+## Versions, builds and updates
+
+(owner, 2026-12-23) The version is in `CMakeLists.txt` (`project(Kaia VERSION ...)`, each part 255 at
+most; hosts get the version only), the build is the `build.yml` run number (never rename the file: that
+restarts the count), the channel release, dev or local (`APP_BUILD` / `APP_CHANNEL` at configure and
+Gradle time). CI publishes a passing main to the rolling `dev` pre-release and a `v<version>` tag as a
+release (`.github/scripts/publish-release.sh`). `Source/Model/UpdateCheck` has the About line and the
+rules of the daily update check (off by default in local builds; choices in the shared settings);
+`Source/UI/UpdateNotice` fetches `build.json` with `curl` on its own thread, never the audio thread,
+and only shows a notice: never download or install. **Android has no update check** (owner: no network
+permission); About shows the version line only (`BuildConfig.VERSION_LINE`; the versionCode stays
+10,000,000 + run number). Keep Actions artifact names (Yoink follows them). Never create a version tag
+or release without asking.
 
 ## Plugin identity (don't change casually: hosts key saved projects on these)
 

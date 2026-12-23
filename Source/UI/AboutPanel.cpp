@@ -1,4 +1,5 @@
 #include "AboutPanel.h"
+#include "../Model/UpdateCheck.h"
 
 namespace kaia
 {
@@ -176,7 +177,7 @@ void AboutPanel::paint (juce::Graphics& g)
     g.drawText ("Kaia", r.removeFromTop (28), juce::Justification::centred);
     g.setColour (Colours::textDim);
     g.setFont (uiFont (12.0f));
-    g.drawText (juce::String ("Version ") + KAIA_VERSION_STRING, r.removeFromTop (18), juce::Justification::centred);
+    g.drawText (Update::versionLine (KAIA_VERSION_STRING, Update::build(), Update::channel()), r.removeFromTop (18), juce::Justification::centred);
     g.drawText ("A drum sampler for MPC programs and expansions", r.removeFromTop (18), juce::Justification::centred);
 
     r.removeFromTop (14);
