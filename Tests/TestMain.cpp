@@ -1029,6 +1029,13 @@ static void testUpdateCheck()
     CHECK (Update::notice (s, 81, "1.0.0").isEmpty(), "nothing for the same build");
     Update::dismiss (s);
     CHECK (Update::notice (s, 80, "1.0.0").isEmpty(), "dismissed");
+    CHECK (Update::status (s, Update::Asked::no, 80, "1.0.0").newer, "a closed notice's build can still be opened");
+    CHECK (Update::status (s, Update::Asked::checking, 80, "1.0.0").line.startsWith ("Checking"), "checking");
+    CHECK (Update::status (s, Update::Asked::failed, 80, "1.0.0").line == "No answer, or no build there yet", "failed");
+    CHECK (Update::status (s, Update::Asked::answered, 81, "1.0.0").line == "You have the latest build", "latest");
+    CHECK (Update::status (s, Update::Asked::answered, 0, "1.0.0").line == "The latest is build 81", "local build");
+    Update::setEnabled (s, false);
+    CHECK (Update::status (s, Update::Asked::no, 81, "1.0.0").line == "Only when you ask", "off");
     Update::setDevChannel (s, true);
     CHECK (Update::pageUrl (s).endsWith ("/releases/tag/dev"), "dev page");
 }

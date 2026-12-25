@@ -76,16 +76,23 @@ juce::String pageUrl (juce::PropertiesFile& s)
     return juce::String (kReleases) + (devChannel (s) ? "/tag/dev" : "/latest");
 }
 
+static const char* checkedKey (juce::PropertiesFile& s)  { return devChannel (s) ? "updateCheckedDev" : "updateCheckedRelease"; }
+
+void markChecked (juce::PropertiesFile& s, juce::int64 now)
+{
+    s.setValue (checkedKey (s), juce::String (now));
+    s.saveIfNeeded();
+}
+
 bool takeTurn (juce::PropertiesFile& s, juce::int64 now)
 {
     if (! enabled (s))
         return false;
-    auto key = devChannel (s) ? "updateCheckedDev" : "updateCheckedRelease";
+    auto key = checkedKey (s);
     auto last = s.getValue (key).getLargeIntValue();
     if (last > 0 && now >= last && now - last < 24 * 60 * 60)
         return false;
-    s.setValue (key, juce::String (now));
-    s.saveIfNeeded();
+    markChecked (s, now);
     return true;
 }
 
@@ -110,6 +117,21 @@ juce::String notice (juce::PropertiesFile& s, int ownBuild, const juce::String& 
     if (! enabled (s) || ! p || ! isNewer (*p, ownBuild, ownVersion) || p->build == s.getIntValue ("updateDismissed"))
         return {};
     return "Kaia " + p->version + " build " + juce::String (p->build) + " is out";
+}
+
+Status status (juce::PropertiesFile& s, Asked asked, int ownBuild, const juce::String& ownVersion)
+{
+    if (asked == Asked::checking)
+        return { juce::String::fromUTF8 ("Checking\xe2\x80\xa6") };
+    if (asked == Asked::failed)
+        return { "No answer, or no build there yet" };
+    auto p = latest (s);
+    if (p && isNewer (*p, ownBuild, ownVersion))
+        return { "Build " + juce::String (p->build) + " is out", true };
+    if (asked == Asked::answered && p)
+        return { ownBuild > 0 ? juce::String ("You have the latest build")
+                              : "The latest is build " + juce::String (p->build) };
+    return { enabled (s) ? "Also once a day by itself" : "Only when you ask" };
 }
 
 void dismiss (juce::PropertiesFile& s)

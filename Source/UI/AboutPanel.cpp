@@ -141,11 +141,47 @@ AboutPanel::AboutPanel()
     githubButton.onClick = [] { juce::URL ("https://github.com/singularity098/kaia").launchInDefaultBrowser(); };
     addAndMakeVisible (closeButton);
     addAndMakeVisible (githubButton);
+
+    updateButton.setTooltip ("Once a day; a notice when there is a newer build. Nothing is sent or downloaded.");
+    updateButton.onClick = [this]
+    {
+        Update::setEnabled (settings->get(), ! Update::enabled (settings->get()));
+        showUpdate();
+    };
+    releaseButton.onClick = [this] { Update::setDevChannel (settings->get(), false); showUpdate(); };
+    devButton.setTooltip ("Every new build of the newest code: less tested");
+    devButton.onClick = [this] { Update::setDevChannel (settings->get(), true); showUpdate(); };
+    checkNowButton.onClick = [this] { fetcher->checkNow (settings->get()); showUpdate(); };
+    getBuildButton.onClick = [this] { juce::URL (Update::pageUrl (settings->get())).launchInDefaultBrowser(); };
+    for (auto* b : { &updateButton, &releaseButton, &devButton, &checkNowButton })
+        addAndMakeVisible (b);
+    addChildComponent (getBuildButton);
+    checkStatus.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (checkStatus);
+    showUpdate();
+    startTimerHz (5);
+}
+
+void AboutPanel::showUpdate()
+{
+    auto& s = settings->get();
+    fetcher->poll (s);
+    const auto dev = Update::devChannel (s);
+    updateButton.setButtonText (Update::enabled (s) ? "Update check: on" : "Update check: off");
+    releaseButton.setToggleState (! dev, juce::dontSendNotification);
+    devButton.setToggleState (dev, juce::dontSendNotification);
+    auto status = Update::status (s, fetcher->asked (s), Update::build(), KAIA_VERSION_STRING);
+    checkStatus.setText (status.line, juce::dontSendNotification);
+    if (status.newer != getBuildButton.isVisible())
+    {
+        getBuildButton.setVisible (status.newer);
+        resized();
+    }
 }
 
 juce::Rectangle<int> AboutPanel::card() const
 {
-    return getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 16, 380), juce::jmin (getHeight() - 16, 340));
+    return getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 16, 380), juce::jmin (getHeight() - 16, 450));
 }
 
 void AboutPanel::close()
@@ -160,6 +196,23 @@ void AboutPanel::resized()
     closeButton.setBounds (buttons.removeFromRight (80));
     buttons.removeFromRight (8);
     githubButton.setBounds (buttons.removeFromRight (130));
+
+    // Above them: the update check's three rows
+    auto area = card().reduced (20);
+    area.removeFromBottom (36);
+    auto checkRow = area.removeFromBottom (28);
+    area.removeFromBottom (4);
+    checkStatus.setBounds (area.removeFromBottom (20));
+    area.removeFromBottom (4);
+    auto choices = area.removeFromBottom (28).withSizeKeepingCentre (juce::jmin (area.getWidth(), 332), 28);
+    updateButton.setBounds (choices.removeFromLeft (140));
+    choices.removeFromLeft (6);
+    releaseButton.setBounds (choices.removeFromLeft (90));
+    choices.removeFromLeft (6);
+    devButton.setBounds (choices);
+    auto check = checkRow.withSizeKeepingCentre (getBuildButton.isVisible() ? 186 : 110, 28);
+    checkNowButton.setBounds (check.removeFromLeft (110));
+    getBuildButton.setBounds (check.withTrimmedLeft (6));
 }
 
 void AboutPanel::paint (juce::Graphics& g)

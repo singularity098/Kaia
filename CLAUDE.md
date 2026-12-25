@@ -537,6 +537,10 @@ permission); About shows the version line only (`BuildConfig.VERSION_LINE`; the 
 10,000,000 + run number). Keep Actions artifact names (Yoink follows them). Never create a version tag
 or release without asking.
 
+(owner, 2026-12-25) Everything about the update check (on/off, Releases/Dev builds, Check Now
+with its answer, Get it) is in the About dialog, not in the settings, in every one of the owner's
+desktop apps. Check Now checks at once, whatever the daily limit and the on/off say.
+
 ## Plugin identity (don't change casually: hosts key saved projects on these)
 
 Product "Kaia", developer shown in hosts "Lunar Magma" (owner, 2026-12-21; was "Kaia": only a name,

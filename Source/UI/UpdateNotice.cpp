@@ -10,24 +10,51 @@ void UpdateFetcher::poll (juce::PropertiesFile& s)
         return;
 
     juce::String got;
-    bool gotDev = false;
+    bool gotDev = false, done = false;
     {
         const juce::ScopedLock sl (lock);
         got.swapWith (answer);
         gotDev = dev;
+        std::swap (done, finished);
     }
-    if (got.isNotEmpty())
-        if (auto p = Update::parse (got))
+    if (done)
+    {
+        auto p = Update::parse (got);
+        if (p)
             Update::store (s, gotDev, *p);
+        if (running && askedState == Update::Asked::checking && gotDev == askedDev)
+            askedState = p ? Update::Asked::answered : Update::Asked::failed;
+        running = false;
+    }
 
-    if (! Update::takeTurn (s, juce::Time::currentTimeMillis() / 1000))
+    const auto now = juce::Time::currentTimeMillis() / 1000;
+    if (wanted)
+        Update::markChecked (s, now);
+    else if (! Update::takeTurn (s, now))
         return;
     {
         const juce::ScopedLock sl (lock);
         url = Update::jsonUrl (s);
         dev = Update::devChannel (s);
     }
+    running = wanted;
+    wanted = false;
     startThread (juce::Thread::Priority::background);
+}
+
+void UpdateFetcher::checkNow (juce::PropertiesFile& s)
+{
+    if (asked (s) == Update::Asked::checking)
+        return;
+    askedState = Update::Asked::checking;
+    askedDev = Update::devChannel (s);
+    wanted = true;          // after a check already running
+    poll (s);
+}
+
+Update::Asked UpdateFetcher::asked (juce::PropertiesFile& s) const
+{
+    return askedDev == Update::devChannel (s) ? askedState : Update::Asked::no;
 }
 
 void UpdateFetcher::run()
@@ -37,6 +64,7 @@ void UpdateFetcher::run()
         const juce::ScopedLock sl (lock);
         from = url;
     }
+    const juce::ScopeGuard done { [this] { const juce::ScopedLock sl (lock); finished = true; } };
     juce::ChildProcess curl;
     if (! curl.start ({ "curl", "-fsSL", "--max-time", "10", "--max-filesize", "65536", "--proto", "=https", from },
                       juce::ChildProcess::wantStdOut))

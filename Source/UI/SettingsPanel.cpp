@@ -1,5 +1,4 @@
 #include "SettingsPanel.h"
-#include "../Model/UpdateCheck.h"
 #include "KineticScroller.h"
 #include "FileBrowser.h"
 
@@ -323,20 +322,6 @@ SettingsPanel::SettingsPanel (KaiaProcessor& p) : processor (p)
     // Files
     showConfigButton.onClick = [] { UserFiles::configDirectory().createDirectory(); UserFiles::configDirectory().revealToUser(); };
     content.addAndMakeVisible (showConfigButton);
-    updateToggle.setTooltip ("Shows a notice when there is a newer build. Nothing is sent or downloaded.");
-    updateToggle.onClick = [this]
-    {
-        juce::SharedResourcePointer<SharedSettings> settings;
-        Update::setEnabled (settings->get(), updateToggle.getToggleState());
-    };
-    content.addAndMakeVisible (updateToggle);
-    devToggle.setTooltip ("Every new build of the newest code: less tested");
-    devToggle.onClick = [this]
-    {
-        juce::SharedResourcePointer<SharedSettings> settings;
-        Update::setDevChannel (settings->get(), devToggle.getToggleState());
-    };
-    content.addAndMakeVisible (devToggle);
     aboutButton.onClick = [this] { showAbout (true); };
     content.addAndMakeVisible (aboutButton);
 
@@ -662,11 +647,6 @@ void SettingsPanel::refresh()
                         + "\nPresets are saved in " + UserFiles::presetsDirectory().getFullPathName(), juce::dontSendNotification);
 
     mapView->repaint();
-    {
-        juce::SharedResourcePointer<SharedSettings> settings;
-        updateToggle.setToggleState (Update::enabled (settings->get()), juce::dontSendNotification);
-        devToggle.setToggleState (Update::devChannel (settings->get()), juce::dontSendNotification);
-    }
     tintToggle.setToggleState (Colours::tintPads, juce::dontSendNotification);
     zoomToggle.setToggleState (savedZoomWithWindow(), juce::dontSendNotification);
     themePicker->repaint();
@@ -753,9 +733,6 @@ void SettingsPanel::resized()
     showConfigButton.setBounds (cfg.removeFromRight (60).withHeight (26));
     configPath.setBounds (cfg);
     y += 10;
-    updateToggle.setBounds (row (24));
-    devToggle.setBounds (row (24));
-    y += 6;
     aboutButton.setBounds (row (26).withWidth (100));
     y += 8;
 

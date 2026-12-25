@@ -32,5 +32,15 @@ namespace kaia::Update
     bool takeTurn (juce::PropertiesFile&, juce::int64 nowSeconds);
     void store (juce::PropertiesFile&, bool dev, const Published&);
     juce::String notice (juce::PropertiesFile&, int ownBuild, const juce::String& ownVersion);   // "" = none
+
+    // Check Now: how the check the user asked for is going
+    enum class Asked { no, checking, answered, failed };
+    void markChecked (juce::PropertiesFile&, juce::int64 nowSeconds);    // an asked check counts as the day's
+    struct Status
+    {
+        juce::String line;      // beside Check Now
+        bool newer = false;     // a later build to open (one whose notice was closed too)
+    };
+    Status status (juce::PropertiesFile&, Asked, int ownBuild, const juce::String& ownVersion);
     void dismiss (juce::PropertiesFile&);
 }
