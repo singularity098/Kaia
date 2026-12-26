@@ -83,8 +83,9 @@ namespace
 
     juce::String fileModKey (const SampleRef& ref)
     {
+        // The size too: file times can be as coarse as two seconds
         juce::File f (ref.file);
-        return ref.toString() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
+        return ref.toString() + "@" + juce::String (f.getLastModificationTime().toMilliseconds()) + "/" + juce::String (f.getSize());
     }
 
     int naturalCompare (const juce::String& a, const juce::String& b)
@@ -95,9 +96,11 @@ namespace
     bool parseProgramBytes (const juce::String& name, const juce::MemoryBlock& data, Kit& kit, juce::StringArray& warnings, juce::String& error)
     {
         auto* bytes = static_cast<const juce::uint8*> (data.getData());
-        if (extensionOf (name) == "pgm" || (data.getSize() > 2 && bytes[0] == 0x07))
-            return parsePgm (data, kit, warnings, error);
-        return parseXpm (data, kit, warnings, error);
+        auto isPgm = extensionOf (name) == "pgm" || (data.getSize() > 2 && bytes[0] == 0x07);
+        if (! (isPgm ? parsePgm (data, kit, warnings, error) : parseXpm (data, kit, warnings, error)))
+            return false;
+        limitValues (kit);
+        return true;
     }
 
     // Resolves sample names using an index; returns the number of unresolved layers
@@ -605,7 +608,7 @@ LoadResult KitLoader::reloadKit (Kit kit, const std::function<bool (float)>& pro
     LoadResult r;
     for (auto& p : kit.pads)
         for (auto& l : p.layers)
-            l.missing = false;
+            l.missing = ! l.hasSample();    // never found when the program was loaded: still missing
     r.kit = std::move (kit);
     if (! loadSamples (r.kit, r.samples, r.warnings, progress))
     {

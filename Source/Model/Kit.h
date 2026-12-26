@@ -59,6 +59,7 @@ struct SampleRef
     bool isEmpty() const noexcept       { return file.isEmpty(); }
     bool isInArchive() const noexcept   { return entry.isNotEmpty(); }
     juce::String toString() const       { return entry.isEmpty() ? file : file + "|" + entry; }
+    // "<archive>.xpn|<entry>" or a plain path (which may have a '|' in it)
     static SampleRef fromString (const juce::String& s);
     juce::String displayName() const;   // file name without extension
     bool operator== (const SampleRef& o) const noexcept { return file == o.file && entry == o.entry; }
@@ -166,6 +167,11 @@ struct Kit
     static Kit fromXml (const juce::XmlElement&);
 };
 
+// Makes the values of a kit from outside (program, preset, project) usable: what isn't a number
+// gets its default, and what is far out of range is limited. A NaN tuning, say, would send the
+// engine outside the sample.
+void limitValues (Kit& kit);
+
 // The note map the MPC uses for a fresh drum program, pad A01..H16.
 int defaultPadNote (int padIndex);
 juce::String padName (int padIndex);          // "A01" etc.
@@ -173,6 +179,8 @@ juce::String padName (int padIndex);          // "A01" etc.
 // Copies `source` (layers and every setting) onto `target`, keeping the target's trigger note
 // (drum pad) or key range (keygroup): Copy/Paste and Clone pad.
 void copyPadKeepingNotes (Pad& target, const Pad& source);
+// Empties a pad (layers and every setting); it keeps its trigger note or key range.
+void clearPad (Pad& pad);
 juce::String noteName (int midiNote);         // "C#1 (37)"
 
 // MPC levels: 0..1 fader position where 0.707946 is 0 dB and 1.0 is +6 dB.

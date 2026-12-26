@@ -285,9 +285,14 @@ bool XpnEditor::apply (const Plan& plan, bool withOrphans, juce::String& error, 
     return true;
 }
 
-bool XpnEditor::removeEntries (const juce::File& xpn, const juce::StringArray& names, juce::String& error,
+bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& names, juce::String& error,
                                const std::function<void (float)>& progress)
 {
+    // Through a symbolic link: rewrite the expansion it points to and leave the link alone
+    auto xpn = file;
+    for (int i = 0; i < 16 && xpn.isSymbolicLink(); ++i)
+        xpn = xpn.getLinkedTarget();
+
     ZipReader zip (xpn);      // not the shared reader: this one must match the file as it is now
     if (! zip.isValid())
     {
@@ -429,7 +434,8 @@ bool XpnEditor::removeEntries (const juce::File& xpn, const juce::StringArray& n
             out.writeInt ((int) juce::jmin<juce::uint64> (cdSize, 0xFFFFFFFF));
             out.writeInt ((int) juce::jmin<juce::uint64> (newCdStart, 0xFFFFFFFF));
             out.writeShort ((short) comment.getSize());
-            out.write (comment.getData(), comment.getSize());
+            if (comment.getSize() > 0)
+                out.write (comment.getData(), comment.getSize());
             out.flush();
             ok = out.getStatus().wasOk();
         }

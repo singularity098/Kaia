@@ -107,6 +107,13 @@ namespace
             return {};
         }
 
+        // JUCE takes the channel count from the header as it is, and a block of each is decoded
+        if (reader->numChannels == 0 || reader->numChannels > 64)
+        {
+            error = "damaged audio file (it claims " + juce::String (reader->numChannels) + " channels)";
+            return {};
+        }
+
         auto frames = reader->lengthInSamples;
         if (frames <= 0)
         {
@@ -121,7 +128,7 @@ namespace
 
         auto data = std::make_shared<SampleData>();
         data->ref = ref;
-        data->sampleRate = reader->sampleRate > 0 ? reader->sampleRate : 44100.0;
+        data->sampleRate = reader->sampleRate >= 100.0 && reader->sampleRate <= 1.0e7 ? reader->sampleRate : 44100.0;
         auto chans = (int) juce::jmin<unsigned int> (2, reader->numChannels);
         data->allocate (chans, frames);
 

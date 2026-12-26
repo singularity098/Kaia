@@ -252,6 +252,8 @@ juce::MidiFile makeLoopMidiFile (const Loop& loop, int patternIndex, const std::
     seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::round (60.0e6 / juce::jlimit (20.0, 999.0, bpm))), 0.0);
     seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (loop.numerator, loop.denominator), 0.0);
 
+    struct Note { double on, off; int note, velocity; };
+    std::vector<Note> notes;
     for (auto& h : pattern.hits)
     {
         if (h.tick >= length || h.pad < 0 || h.pad >= (int) padNotes.size())
@@ -260,9 +262,38 @@ juce::MidiFile makeLoopMidiFile (const Loop& loop, int patternIndex, const std::
         if (note < 0 || note > 127)
             continue;
         auto on = std::round (loop.swungTick (h.tick) * scale);
-        auto off = juce::jmin (end, on + gate);
-        seq.addEvent (juce::MidiMessage::noteOn (kLoopMidiChannel, note, (juce::uint8) h.velocity), on);
-        seq.addEvent (juce::MidiMessage::noteOff (kLoopMidiChannel, note), off);
+        notes.push_back ({ on, juce::jmin (end, on + gate), note, h.velocity });
+    }
+    std::stable_sort (notes.begin(), notes.end(), [] (const Note& a, const Note& b) { return a.on < b.on; });
+
+    // One note at a time per key: swing moves hits closer to the next one than a step, and pads can
+    // share a note. A note-off after the next note-on would cut that one off (the engine's MIDI out
+    // does the same as it plays).
+    std::array<int, 128> last;
+    last.fill (-1);
+    for (size_t i = 0; i < notes.size(); ++i)
+    {
+        auto& n = notes[i];
+        auto& previous = last[(size_t) n.note];
+        if (previous >= 0)
+        {
+            auto& p = notes[(size_t) previous];
+            if (juce::exactlyEqual (p.on, n.on))
+            {
+                p.velocity = juce::jmax (p.velocity, n.velocity);
+                n.velocity = 0;     // plays with the other one
+                continue;
+            }
+            p.off = juce::jmin (p.off, n.on);
+        }
+        previous = (int) i;
+    }
+    for (auto& n : notes)
+    {
+        if (n.velocity <= 0)
+            continue;
+        seq.addEvent (juce::MidiMessage::noteOn (kLoopMidiChannel, n.note, (juce::uint8) n.velocity), n.on);
+        seq.addEvent (juce::MidiMessage::noteOff (kLoopMidiChannel, n.note), n.off);
     }
     seq.addEvent (juce::MidiMessage::endOfTrack(), end);
     seq.sort();

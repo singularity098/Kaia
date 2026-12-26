@@ -47,19 +47,22 @@ ZipReader::ZipReader (const juce::File& archive) : file (archive)
 std::shared_ptr<ZipReader> ZipReader::open (const juce::File& archive)
 {
     static std::mutex lock;
-    static std::map<juce::String, std::pair<juce::Time, std::weak_ptr<ZipReader>>> cache;
+    struct Cached { juce::Time modTime; juce::int64 size; std::weak_ptr<ZipReader> reader; };
+    static std::map<juce::String, Cached> cache;
 
     std::lock_guard<std::mutex> sl (lock);
     auto key = archive.getFullPathName();
     auto modTime = archive.getLastModificationTime();
+    auto size = archive.getSize();
 
+    // (the size too: file times can be as coarse as two seconds)
     auto it = cache.find (key);
-    if (it != cache.end() && it->second.first == modTime)
-        if (auto existing = it->second.second.lock())
+    if (it != cache.end() && it->second.modTime == modTime && it->second.size == size)
+        if (auto existing = it->second.reader.lock())
             return existing;
 
     auto reader = std::make_shared<ZipReader> (archive);
-    cache[key] = { modTime, reader };
+    cache[key] = { modTime, size, reader };
     return reader;
 }
 

@@ -1186,7 +1186,7 @@ void KaiaProcessor::pastePad (int padIndex)
         Kit single;
         single.pads.push_back (copy);
         for (auto& l : single.pads.front().layers)
-            l.missing = false;
+            l.missing = ! l.hasSample();
         SampleMap loaded;
         juce::StringArray loadWarnings;
         KitLoader::loadSamples (single, loaded, loadWarnings);
@@ -1306,6 +1306,11 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
         parameters.replaceState (juce::ValueTree::fromXml (*params));
    #endif
 
+    // Hosts may call this on a thread of their own: the engine then gets the state right away and the
+    // message thread's model (kit, keys, loop...) follows
+    const bool onMessageThread = juce::MessageManager::getInstanceWithoutCreating() != nullptr
+                              && juce::MessageManager::getInstance()->isThisTheMessageThread();
+
     auto savedPad  = xml->getIntAttribute ("selectedPad", 0);
     auto savedBank = xml->getIntAttribute ("selectedBank", 0);
     editorWidth = xml->getIntAttribute ("editorWidth", editorWidth.load());
@@ -1332,13 +1337,14 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
             const juce::ScopedLock sl (stateLock);
             cachedLoopXml = restored.toXml()->toString();
         }
-        auto applyRestoredLoop = [this, restored]
+        auto applyRestoredLoop = [this, restored, onMessageThread]
         {
             loop = restored;
+            if (! onMessageThread)
+                engine.setLoop (LoopRuntime::build (loop));     // in case the previous one was edited meanwhile
             sendChangeMessage();
         };
-        if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
-             && juce::MessageManager::getInstance()->isThisTheMessageThread())
+        if (onMessageThread)
             applyRestoredLoop();
         else
             postToMessageThread (std::move (applyRestoredLoop));
@@ -1381,8 +1387,7 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (restoredInstrument != nullptr)
         {
             auto applyAndRebuild = [this, applyRestoredKeys] { applyRestoredKeys(); rebuildRuntime(); };
-            if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
-                 && juce::MessageManager::getInstance()->isThisTheMessageThread())
+            if (onMessageThread)
                 applyAndRebuild();
             else
                 postToMessageThread (std::move (applyAndRebuild));
@@ -1412,13 +1417,12 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
         InstrumentSound inst;
         if (restoredInstrument != nullptr)
             inst = { &restoredInstrument->kit, &restoredInstrument->samples, restoredKeys };
-        else if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
-                  && juce::MessageManager::getInstance()->isThisTheMessageThread())
+        else if (onMessageThread)
             inst = instrumentSound();
         engine.setRuntime (buildRuntime (result.kit, &result.samples, &restoredTriggers, nullptr, playLoops, getDisabledPads(), &inst));
     }
 
-    auto apply = [this, result = std::move (result), savedPad, savedBank, pack, restoredTriggers, applyRestoredKeys, restoredInstrument]() mutable
+    auto apply = [this, result = std::move (result), savedPad, savedBank, pack, restoredTriggers, applyRestoredKeys, onMessageThread]() mutable
     {
         applyRestoredKeys();
         triggers = restoredTriggers;
@@ -1428,8 +1432,9 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
         selectedPad = juce::jlimit (0, juce::jmax (0, (int) kit.pads.size() - 1), savedPad);
         selectedBank = juce::jlimit (0, kNumBanks - 1, savedBank);
         inputTable = triggers.resolve (kit);
-        if (restoredInstrument == nullptr && hasInstrument())
-            rebuildRuntime();     // the runtime built on a host thread didn't have the instance's instrument
+        if (! onMessageThread)
+            rebuildRuntime();     // the one built on the host's thread lacks the instance's own instrument, and
+                                  // an edit since then may have put the previous kit back into the engine
         sendChangeMessage();
 
         auto msg = "Restored \"" + kit.name + "\" (" + juce::String (kit.countSamples()) + " samples)";
@@ -1462,8 +1467,7 @@ void KaiaProcessor::setStateInformation (const void* data, int sizeInBytes)
         }
     };
 
-    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
-         && juce::MessageManager::getInstance()->isThisTheMessageThread())
+    if (onMessageThread)
         apply();
     else
         postToMessageThread (std::move (apply));

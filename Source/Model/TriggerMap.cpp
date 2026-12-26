@@ -370,12 +370,12 @@ std::array<std::vector<int>, 128> TriggerMap::resolve (const Kit& kit) const
 
 std::vector<int> TriggerMap::notesForPad (const Kit& kit, int padIndex) const
 {
-    std::vector<int> notes;
+    std::vector<int> padNotes;
     auto table = resolve (kit);
     for (int n = 0; n < 128; ++n)
         if (std::find (table[(size_t) n].begin(), table[(size_t) n].end(), padIndex) != table[(size_t) n].end())
-            notes.push_back (n);
-    return notes;
+            padNotes.push_back (n);
+    return padNotes;
 }
 
 void TriggerMap::learn (int note, int padIndex)

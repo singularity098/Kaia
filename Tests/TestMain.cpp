@@ -1,5 +1,6 @@
 // Offline tests for the Kaia parsers and engine.
-// Usage: KaiaTests [--real-data <dir>] [--keep] [--write-fuzz-corpus <dir>]
+// Usage: KaiaTests [--real-data <dir>] [--only <name,name...>] [--workdir <dir>] [--keep] [--write-fuzz-corpus <dir>]
+// --only runs some of the tests (the names in main()); runs at the same time need their own --workdir.
 //
 // Generates synthetic MPC programs in every supported format (XPM XML, XPM JSON, XPN, PGM for
 // MPC1000 / MPC2000XL / MPC3000), loads them, renders MIDI through the engine and checks the audio.
@@ -2826,15 +2827,424 @@ static void testKeys()
     CHECK (trackedAllocations.load() == 0, "keys don't allocate on the audio thread");
 }
 
+//==============================================================================
+// Regression checks for defects found in the December 2026 audit
+static juce::MemoryBlock wavWithChannelCount (int channels)
+{
+    auto mb = makeWav ({ 200, 0.3f, 0.2 });
+    auto* d = static_cast<char*> (mb.getData());
+    for (size_t i = 12; i + 12 < mb.getSize(); ++i)
+        if (std::memcmp (d + i, "fmt ", 4) == 0)
+        {
+            d[i + 10] = (char) (channels & 0xff);
+            d[i + 11] = (char) ((channels >> 8) & 0xff);
+            break;
+        }
+    return mb;
+}
+
+static void testDamagedValues()
+{
+    SECTION ("Damaged values and files");
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    addTonePad (kit, samples, 0, 200.0, 0.3);
+    addTonePad (kit, samples, 1, 300.0, 0.3);
+    kit.pads[1].layers[0].loop = true;
+    kit.pads[1].trigger = TriggerMode::NoteOn;
+    kit.pads[1].filter = FilterType::LP24;
+
+    // Numbers that aren't numbers, or far out of range, in every setting of a saved kit
+    for (auto* value : { "nan", "inf", "-inf", "1e30", "-1e30" })
+    {
+        auto xml = kit.toXml();
+        for (auto* name : { "volumeDb", "tune", "bendRange" })
+            xml->setAttribute (name, value);
+        for (auto* pad : xml->getChildWithTagNameIterator ("Pad"))
+        {
+            for (auto* name : { "volumeDb", "pan", "tune", "velToLevel", "attack", "hold", "decay", "sustain", "release", "cutoff", "resonance", "velToCutoff" })
+                pad->setAttribute (name, value);
+            for (auto* layer : pad->getChildWithTagNameIterator ("Layer"))
+                for (auto* name : { "gainDb", "pan", "tune" })
+                    layer->setAttribute (name, value);
+        }
+        auto back = Kit::fromXml (*xml);
+        bool finite = std::isfinite (back.volumeDb) && std::isfinite (back.tuneSemis) && std::isfinite (back.pitchBendRange);
+        for (auto& p : back.pads)
+        {
+            for (auto v : { p.volumeDb, p.pan, p.tuneSemis, p.velToLevel, p.env.attackMs, p.env.holdMs, p.env.decayMs, p.env.sustain,
+                            p.env.releaseMs, p.cutoffHz, p.resonance, p.velToCutoff })
+                finite = finite && std::isfinite (v) && std::abs (v) < 1.0e7f;
+            for (auto& l : p.layers)
+                finite = finite && std::isfinite (l.gainDb) && std::isfinite (l.pan) && std::isfinite (l.tuneSemis) && std::abs (l.tuneSemis) < 1000.0f;
+        }
+        CHECK (finite, "a kit with \"" << value << "\" for its settings gets usable ones");
+        if (! finite)
+            continue;   // (rendering it could read outside the sample)
+
+        SamplerEngine engine;
+        engine.prepare (44100.0);
+        engine.setRuntime (buildRuntime (back, &samples));
+        auto out = render (engine, { { 0, kit.pads[0].note, 100 }, { 0, kit.pads[1].note, 100 }, { 4000, kit.pads[1].note, 0 } }, 0.5, 44100.0);
+        bool sane = true;
+        for (int i = 0; i < out.numSamples; ++i)
+            sane = sane && std::isfinite (out.get (0, 0)[i]) && std::isfinite (out.get (0, 1)[i]);
+        CHECK (sane, "and plays without breaking the output (" << value << ")");
+    }
+
+    // The same from a program file
+    {
+        auto dir = workDir.getChildFile ("Damaged");
+        writeWav (dir.getChildFile ("Tone.wav"), { 200, 0.3f, 0.3 });
+        auto text = makeXpmXml ("Damaged", { XPad { 1, { { "Tone" } } } }, { { 1, 36 } });
+        for (auto* tag : { "Volume", "Pan", "Pitch", "VolumeRelease", "VolumeDecay", "Cutoff", "Resonance", "TuneFine", "TuneCoarse" })
+        {
+            auto open = "<" + juce::String (tag) + ">", close = "</" + juce::String (tag) + ">";
+            juce::String result;
+            auto rest = text;
+            while (rest.contains (open))
+            {
+                result << rest.upToFirstOccurrenceOf (open, true, false) << "nan" << close;
+                rest = rest.fromFirstOccurrenceOf (open, false, false).fromFirstOccurrenceOf (close, false, false);
+            }
+            text = result + rest;
+        }
+        auto file = dir.getChildFile ("Damaged.xpm");
+        file.replaceWithText (text);
+        auto r = loadFile (file);
+        CHECK (r.ok && r.kit.countSamples() == 1, "a program with \"nan\" values loads: " << r.error);
+        bool finite = std::isfinite (r.kit.volumeDb) && std::isfinite (r.kit.tuneSemis);
+        for (auto& p : r.kit.pads)
+        {
+            for (auto v : { p.volumeDb, p.pan, p.tuneSemis, p.velToLevel, p.env.attackMs, p.env.holdMs, p.env.decayMs, p.env.sustain,
+                            p.env.releaseMs, p.cutoffHz, p.resonance, p.velToCutoff })
+                finite = finite && std::isfinite (v);
+            for (auto& l : p.layers)
+                finite = finite && std::isfinite (l.gainDb) && std::isfinite (l.pan) && std::isfinite (l.tuneSemis);
+        }
+        CHECK (finite, "and its settings are usable");
+    }
+
+    // A WAV whose header claims an absurd number of channels
+    for (auto channels : { 0, 200, 0x7fff, 0xffff })
+    {
+        auto file = workDir.getChildFile ("Damaged/Channels.wav");
+        auto mb = wavWithChannelCount (channels);
+        file.replaceWithData (mb.getData(), mb.getSize());
+        juce::String error;
+        CHECK (loadSample ({ file.getFullPathName(), {} }, error) == nullptr && error.isNotEmpty(), "a WAV with " << channels << " channels is refused");
+    }
+
+    // SysEx on the MIDI input is skipped (JUCE would allocate for it, with malloc, which isn't counted here)
+    {
+        SamplerEngine engine;
+        engine.prepare (44100.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        render (engine, {}, 0.05, 44100.0);
+        juce::uint8 dump[600] = {};
+        juce::MidiBuffer midi;
+        midi.ensureSize (4096);
+        midi.addEvent (juce::MidiMessage::createSysExMessage (dump, (int) sizeof (dump)), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (1, kit.pads[0].note, (juce::uint8) 100), 10);
+        std::vector<float> l (512), r (512);
+        OutputBus outs[SamplerEngine::kNumOutputs];
+        for (auto& o : outs)
+            o = { l.data(), r.data() };
+        engine.process (outs, 512, midi);
+        CHECK (engine.getActiveVoiceCount() == 1, "notes in the same block as a SysEx dump play");
+    }
+}
+
+static void testVoiceLimits()
+{
+    SECTION ("Polyphony and voice stealing");
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    addTonePad (kit, samples, 0, 200.0, 2.0);
+    kit.pads[0].layers.push_back (kit.pads[0].layers[0]);     // two layers that play together
+    kit.pads[0].polyphony = 2;
+    auto note = kit.pads[0].note;
+
+    SamplerEngine engine;
+    engine.prepare (44100.0);
+    engine.setRuntime (buildRuntime (kit, &samples));
+    render (engine, { { 0, note, 100 }, { 4410, note, 100 } }, 0.3, 44100.0);
+    CHECK (engine.getPadVoiceCount (0) == 4, "polyphony 2 keeps two hits of a pad with two layers (" << engine.getPadVoiceCount (0) << " voices)");
+    render (engine, { { 0, note, 100 } }, 0.1, 44100.0);
+    CHECK (engine.getPadVoiceCount (0) == 4, "a third hit cuts the oldest one, both layers (" << engine.getPadVoiceCount (0) << " voices)");
+
+    // More notes than voices: the oldest fades out instead of stopping dead
+    auto full = Kit::makeEmpty();
+    SampleMap fullSamples;
+    addTonePad (full, fullSamples, 0, 50.0, 3.0);
+    full.pads[0].volumeDb = -30.0f;
+    full.pads[1] = full.pads[0];
+    full.pads[1].note = defaultPadNote (1);
+    full.pads[1].mute = false;
+    full.pads[1].volumeDb = -90.0f;
+    SamplerEngine busy;
+    busy.prepare (44100.0);
+    busy.setRuntime (buildRuntime (full, &fullSamples));
+    // One audible note (the oldest), then enough nearly silent ones to use every voice
+    std::vector<Ev> events { { 0, full.pads[0].note, 127 } };
+    for (int i = 0; i < SamplerEngine::kMaxVoices + 8; ++i)
+        events.push_back ({ 3000 + i * 10, full.pads[1].note, 127 });
+    auto out = render (busy, events, 0.3, 44100.0);
+    auto* d = out.get (0, 0);
+    float normal = 0.0f, worst = 0.0f;
+    for (int i = 100; i < 3000; ++i)
+        normal = juce::jmax (normal, std::abs (d[i] - d[i - 1]));
+    for (int i = 3000; i < out.numSamples; ++i)
+        worst = juce::jmax (worst, std::abs (d[i] - d[i - 1]));
+    CHECK (worst < normal * 5.0f, "a stolen voice fades out: no click (step " << worst << ", normally " << normal << ")");
+    CHECK (std::abs (d[out.numSamples - 1]) < 0.002f && busy.getActiveVoiceCount() <= SamplerEngine::kMaxVoices, "and it is gone afterwards ("
+             << busy.getActiveVoiceCount() << " voices)");
+}
+
+static void testLoopTiming()
+{
+    SECTION ("Loop tab: hits on block boundaries");
+    auto kit = Kit::makeEmpty();
+    SampleMap samples;
+    Loop loop;
+    loop.output = LoopOutput::Midi;
+    for (int s = 0; s < loop.numSteps(); ++s)
+        loop.setCell (0, s, 100);
+
+    // Far into a long project, with block sizes that end right on the steps and others
+    for (auto rate : { 44100.0, 48000.0, 96000.0 })
+        for (auto bpm : { 120.0, 125.0, 97.3 })
+            for (auto block : { 64, 250, 480, 500, 512 })
+                for (auto startPpq : { 0.0, 4000.0, 40000.0 })
+                {
+                    SamplerEngine engine;
+                    engine.prepare (rate);
+                    engine.setRuntime (buildRuntime (kit, &samples));
+                    engine.setLoop (LoopRuntime::build (loop));
+                    engine.setLoopTempo (120.0, true);
+                    engine.setLoopPlaying (true);
+                    std::vector<float> l ((size_t) block), r ((size_t) block);
+                    OutputBus outs[SamplerEngine::kNumOutputs];
+                    for (auto& o : outs)
+                        o = { l.data(), r.data() };
+                    const auto total = (juce::int64) (rate * 10.0);
+                    int hits = 0;
+                    double lastHit = -1.0, minGap = 1.0e9, maxGap = 0.0;
+                    const auto stepSamples = rate * 60.0 / bpm / 4.0;
+                    for (juce::int64 pos = 0; pos < total; pos += block)
+                    {
+                        HostTransport t;
+                        t.hasPosition = true;
+                        t.playing = true;
+                        t.bpm = bpm;
+                        t.ppq = startPpq + (double) pos * bpm / 60.0 / rate;
+                        engine.setHostTransport (t);
+                        juce::MidiBuffer in, midiOut;
+                        engine.process (outs, block, in);
+                        engine.writeLoopMidi (midiOut);
+                        for (const auto m : midiOut)
+                            if (m.getMessage().isNoteOn())
+                            {
+                                auto at = (double) (pos + m.samplePosition);
+                                if (lastHit >= 0.0)
+                                {
+                                    minGap = juce::jmin (minGap, at - lastHit);
+                                    maxGap = juce::jmax (maxGap, at - lastHit);
+                                }
+                                lastHit = at;
+                                ++hits;
+                            }
+                    }
+                    auto blocks = (total + block - 1) / block;
+                    auto expected = (int) std::ceil ((double) (blocks * block) / stepSamples - 1.0e-6);
+                    CHECK (std::abs (hits - expected) <= 1 && minGap > stepSamples - 2.0 && maxGap < stepSamples + 2.0,
+                           "every step once: " << rate << " Hz, " << bpm << " BPM, blocks of " << block << " from beat " << startPpq << " ("
+                                               << hits << " hits, " << expected << " expected, gaps " << minGap << ".." << maxGap << " of " << stepSamples << ")");
+                }
+
+    // The host's tempo rises while the loop plays: still every step once, and in time with the host
+    {
+        SamplerEngine engine;
+        engine.prepare (48000.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopTempo (120.0, true);
+        engine.setLoopPlaying (true);
+        std::vector<float> l (512), r (512);
+        OutputBus outs[SamplerEngine::kNumOutputs];
+        for (auto& o : outs)
+            o = { l.data(), r.data() };
+        double ppq = 16.0, worst = 0.0;
+        int hits = 0;
+        for (int b = 0; b < 3000; ++b)
+        {
+            HostTransport t;
+            t.hasPosition = true;
+            t.playing = true;
+            t.bpm = 90.0 + 60.0 * b / 3000.0;
+            t.ppq = ppq;
+            engine.setHostTransport (t);
+            juce::MidiBuffer in, midiOut;
+            engine.process (outs, 512, in);
+            engine.writeLoopMidi (midiOut);
+            const auto end = ppq + 512.0 / 48000.0 * (t.bpm + 0.01) / 60.0;    // the tempo rises within the block too
+            for (const auto m : midiOut)
+                if (m.getMessage().isNoteOn())
+                {
+                    auto at = ppq + (end - ppq) * m.samplePosition / 512.0;
+                    worst = juce::jmax (worst, std::abs (at - (16.0 + 0.25 * hits)));
+                    ++hits;
+                }
+            ppq = end;
+        }
+        CHECK (hits == (int) std::ceil ((ppq - 16.0) * 4.0), "a tempo ramp loses and doubles no hits (" << hits << ")");
+        CHECK (worst < 0.002, "and the loop stays with the host (" << worst << " beats off at most)");
+    }
+
+    // An empty block (some hosts send them to pass parameters) leaves the loop alone
+    {
+        SamplerEngine engine;
+        engine.prepare (48000.0);
+        engine.setRuntime (buildRuntime (kit, &samples));
+        engine.setLoop (LoopRuntime::build (loop));
+        engine.setLoopTempo (120.0, false);
+        engine.setLoopPlaying (true);
+        std::vector<float> l (512), r (512);
+        OutputBus outs[SamplerEngine::kNumOutputs];
+        for (auto& o : outs)
+            o = { l.data(), r.data() };
+        juce::MidiBuffer in, midiOut;
+        engine.process (outs, 512, in);
+        engine.process (outs, 0, in);
+        engine.writeLoopMidi (midiOut);
+        CHECK (midiOut.isEmpty(), "an empty block doesn't cut the loop's notes");
+        CHECK (engine.isLoopPlaying() && engine.getPlayingPattern() == 0 && engine.getLoopPosition() >= 0.0f, "or stop it");
+    }
+
+    // Swing moves a hit closer to the next one: its note still ends before that one starts
+    {
+        Loop swung;
+        swung.swing = 75;
+        for (int s = 0; s < swung.numSteps(); ++s)
+        {
+            swung.setCell (0, s, 100);
+            swung.setCell (1, s, 60);       // a pad with the same note
+        }
+        std::vector<int> notes ((size_t) kMaxPads, -1);
+        notes[0] = notes[1] = 36;
+        auto midi = makeLoopMidiFile (swung, 0, notes, 120.0);
+        bool held = false, ok = true;
+        int count = 0;
+        for (auto* e : *midi.getTrack (0))
+        {
+            if (e->message.isNoteOn())
+            {
+                ok = ok && ! held;
+                held = true;
+                ++count;
+            }
+            else if (e->message.isNoteOff())
+                held = false;
+        }
+        CHECK (ok && ! held && count == swung.numSteps(), "exported notes don't overlap (" << count << " notes)");
+    }
+}
+
+static void testReferences()
+{
+    SECTION ("Sample references, missing samples and archives");
+
+    // '|' separates archive and entry, but is also allowed in file names
+    auto plain = SampleRef::fromString ("/samples/Kick | Snare.wav");
+    CHECK (plain.file == "/samples/Kick | Snare.wav" && ! plain.isInArchive(), "a '|' in a file name isn't an archive");
+    SampleRef inside { "/packs/Kit.XPN", "Samples/A | B.wav" };
+    CHECK (SampleRef::fromString (inside.toString()) == inside, "an entry of an expansion, with a '|' in its name");
+    auto program = ProgramLocation::fromString ("/packs/Kit.xpn|Kits/One.xpm");
+    CHECK (program.file.getFileName() == "Kit.xpn" && program.entry == "Kits/One.xpm", "a program in an expansion");
+
+    // Layers whose sample was never found stay missing when the kit is loaded again
+    {
+        auto dir = workDir.getChildFile ("Missing Again");
+        writeWav (dir.getChildFile ("Here.wav"), { 200, 0.3f, 0.2 });
+        auto file = dir.getChildFile ("Missing.xpm");
+        file.replaceWithText (makeXpmXml ("Missing", { XPad { 1, { { "Here" } } }, XPad { 2, { { "Nowhere" } } } }, { { 1, 36 }, { 2, 38 } }));
+        auto r = loadFile (file);
+        CHECK (r.ok && r.kit.countMissing() == 1 && r.kit.countSamples() == 1, "one sample is missing");
+        auto again = KitLoader::reloadKit (Kit::fromXml (*r.kit.toXml()));
+        CHECK (again.kit.countMissing() == 1 && again.kit.countSamples() == 1, "still counted after a project or preset is loaded ("
+                 << again.kit.countMissing() << ")");
+        auto found = workDir.getChildFile ("Missing Found");
+        writeWav (found.getChildFile ("Nowhere.wav"), { 300, 0.3f, 0.2 });
+        CHECK (KitLoader::relinkMissing (again.kit, found) == 1 && again.kit.countMissing() == 0, "and can be relinked then");
+    }
+
+    // Copying between drum pads and keygroups: the target keeps what it is
+    {
+        Pad drum, zone;
+        drum.note = 38;
+        zone.noteLow = 40;
+        zone.noteHigh = 50;
+        auto target = drum;
+        copyPadKeepingNotes (target, zone);
+        CHECK (target.note == 38 && ! target.isKeygroup(), "a keygroup copied onto a drum pad leaves its note");
+        target = zone;
+        copyPadKeepingNotes (target, drum);
+        CHECK (target.noteLow == 40 && target.noteHigh == 50, "a drum pad copied onto a keygroup leaves its key range");
+        zone.name = "Zone";
+        zone.layers.resize (2);
+        clearPad (zone);
+        CHECK (zone.noteLow == 40 && zone.noteHigh == 50 && zone.layers.empty() && zone.name.isEmpty(), "clearing a keygroup keeps its key range");
+        clearPad (drum);
+        CHECK (drum.note == 38, "clearing a drum pad keeps its note");
+    }
+
+    // An archive replaced within the file system's time resolution is read again
+    {
+        auto file = workDir.getChildFile ("Replaced.xpn");
+        auto write = [&] (const juce::StringArray& names)
+        {
+            juce::ZipFile::Builder builder;
+            for (auto& n : names)
+                builder.addEntry (new juce::MemoryInputStream (juce::MemoryBlock (32, true), true), 0, n, juce::Time (2020, 1, 1, 0, 0));
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            builder.writeToStream (out, nullptr);
+        };
+        juce::Time stamp (2024, 5, 5, 12, 0);
+        write ({ "a.xpm" });
+        file.setLastModificationTime (stamp);
+        auto first = ZipReader::open (file);
+        write ({ "a.xpm", "b.xpm" });
+        file.setLastModificationTime (stamp);
+        auto second = ZipReader::open (file);
+        CHECK (first->getEntries().size() == 1 && second->getEntries().size() == 2, "a changed archive with the same time is read again");
+        first.reset();
+        second.reset();
+
+       #if ! JUCE_WINDOWS
+        // Deleting from an expansion reached through a link changes the file, not the link
+        auto link = workDir.getChildFile ("Link.xpn");
+        link.deleteFile();
+        CHECK (file.createSymbolicLink (link, true), "link made");
+        juce::String error;
+        CHECK (XpnEditor::removeEntries (link, { "b.xpm" }, error), "remove through a link: " << error);
+        CHECK (link.isSymbolicLink(), "the link is still a link");
+        CHECK (ZipReader (file).getEntries().size() == 1, "and the expansion it points to was changed");
+       #endif
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::File realData;
+    juce::StringArray only;
     bool keep = false;
     for (int i = 1; i < argc; ++i)
     {
         juce::String a (argv[i]);
         if (a == "--real-data" && i + 1 < argc) realData = juce::File (juce::String (argv[++i]));
         if (a == "--keep") keep = true;
+        if (a == "--only" && i + 1 < argc) only.addTokens (juce::String (argv[++i]), ",", "");
         if (a == "--workdir" && i + 1 < argc) workDir = juce::File (juce::String (argv[++i]));
         if (a == "--write-fuzz-corpus" && i + 1 < argc)
         {
@@ -2842,6 +3252,12 @@ int main (int argc, char** argv)
             return 0;
         }
     }
+
+    // These two read files other tests write
+    if (only.contains ("userfiles"))
+        only.addIfNotAlreadyThere ("library");
+    if (only.contains ("library"))
+        only.addIfNotAlreadyThere ("xpn");
 
     if (workDir == juce::File())
         workDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kaia-tests");
@@ -2855,27 +3271,43 @@ int main (int argc, char** argv)
     setenv ("KAIA_CONFIG_DIR", workDir.getChildFile ("config").getFullPathName().toRawUTF8(), 1);
    #endif
 
-    testXpmXml();
-    testXpmJson();
-    testXpn();
-    testXpnDelete();
-    testPgm1000();
-    testPgm2000();
-    testPgm3000();
-    testKeygroup();
-    testFolderAndEdgeCases();
-    testTriggerMap();
-    testPreview();
-    testDisabledPads();
-    testClonePad();
-    testKeys();
-    testLoop();
-    testLoopFeatures();
-    testLibrary();
-    testUserFiles();
-    testUpdateCheck();
-    testRealFiles (realData);
-    testPerformance();
+    const std::vector<std::pair<juce::String, std::function<void()>>> tests
+    {
+        { "xpmxml",       testXpmXml },
+        { "xpmjson",      testXpmJson },
+        { "xpn",          testXpn },
+        { "xpndelete",    testXpnDelete },
+        { "pgm1000",      testPgm1000 },
+        { "pgm2000",      testPgm2000 },
+        { "pgm3000",      testPgm3000 },
+        { "keygroup",     testKeygroup },
+        { "folder",       testFolderAndEdgeCases },
+        { "triggermap",   testTriggerMap },
+        { "preview",      testPreview },
+        { "disabledpads", testDisabledPads },
+        { "clonepad",     testClonePad },
+        { "keys",         testKeys },
+        { "loop",         testLoop },
+        { "loopfeatures", testLoopFeatures },
+        { "looptiming",   testLoopTiming },
+        { "library",      testLibrary },
+        { "userfiles",    testUserFiles },
+        { "updatecheck",  testUpdateCheck },
+        { "damaged",      testDamagedValues },
+        { "voices",       testVoiceLimits },
+        { "references",   testReferences },
+        { "realfiles",    [&] { testRealFiles (realData); } },
+        { "performance",  testPerformance },
+    };
+    for (auto& name : only)
+        if (std::none_of (tests.begin(), tests.end(), [&] (auto& t) { return t.first == name; }))
+        {
+            std::cout << "There is no test called \"" << name << "\"\n";
+            return 1;
+        }
+    for (auto& [name, run] : tests)
+        if (only.isEmpty() || only.contains (name))
+            run();
 
     std::cout << "\n" << (checks - failures) << "/" << checks << " checks passed\n";
     if (! keep)

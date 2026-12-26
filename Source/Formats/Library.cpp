@@ -532,8 +532,8 @@ LibraryService::LibraryService()
 
 LibraryService::~LibraryService()
 {
+    thread.reset();             // first: the scan triggers updates until it has stopped
     cancelPendingUpdate();
-    thread.reset();
 }
 
 juce::Array<juce::File> LibraryService::getRoots() const

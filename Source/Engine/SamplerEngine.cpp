@@ -1,5 +1,6 @@
 #include "SamplerEngine.h"
 #include "SincTable.h"
+#include <limits>
 
 namespace kaia
 {
@@ -12,6 +13,7 @@ namespace
     constexpr float kPanicFadeSec = 0.005f;
     constexpr float kMinReleaseSec = 0.002f;
     constexpr double kPi = 3.14159265358979323846;
+    constexpr double kHostJumpTicks = 1.0;      // the host's position moved: more than rounding or a tempo change
 }
 
 //==============================================================================
@@ -448,11 +450,34 @@ void SamplerEngine::noteOff (int note, bool fromInput)
 
 SamplerEngine::Voice* SamplerEngine::allocateVoice()
 {
+    Voice* unused = nullptr;
+    Voice* leastNeeded = nullptr;
+    int sounding = 0;
     for (auto& v : voices)
+    {
         if (! v.active)
-            return &v;
+        {
+            if (unused == nullptr)
+                unused = &v;
+            continue;
+        }
+        if (v.killing)
+            continue;
+        ++sounding;
+        auto released = v.stage == Voice::Release;
+        auto othersReleased = leastNeeded != nullptr && leastNeeded->stage == Voice::Release;
+        if (leastNeeded == nullptr || (released && ! othersReleased) || (released == othersReleased && v.serial < leastNeeded->serial))
+            leastNeeded = &v;
+    }
 
-    // Steal: prefer voices already fading out, then released ones, then the oldest
+    // At the limit a released voice (else the oldest) makes room: it fades out in the slot it has
+    // instead of stopping dead, which would click
+    if (sounding >= kMaxVoices)
+        leastNeeded->kill (kStealFadeSec, sampleRate);
+    if (unused != nullptr)
+        return unused;
+
+    // Even the spare slots are taken: prefer voices already fading out, then released ones, then the oldest
     Voice* best = nullptr;
     int bestRank = -1;
     for (auto& v : voices)
@@ -505,24 +530,20 @@ void SamplerEngine::triggerPad (int padIndex, int note, int inputNote, int veloc
     }
     else if (pad.polyphony > 0)
     {
-        // Count distinct hits by serial ranges: each hit can start several layer voices.
-        for (;;)
+        // The limit counts hits, not voices (a hit starts one voice per layer): keep the newest
+        // polyphony - 1 and cut what's older
+        auto oldestKept = std::numeric_limits<juce::uint64>::max();
+        for (int kept = 1; kept < pad.polyphony && oldestKept > 0; ++kept)
         {
-            int count = 0;
-            Voice* oldest = nullptr;
+            juce::uint64 newest = 0;
             for (auto& v : voices)
-            {
-                if (v.active && ! v.killing && v.padIndex == padIndex)
-                {
-                    ++count;
-                    if (oldest == nullptr || v.serial < oldest->serial)
-                        oldest = &v;
-                }
-            }
-            if (count < pad.polyphony || oldest == nullptr)
-                break;
-            oldest->kill (kMonoFadeSec, sampleRate);
+                if (v.active && ! v.killing && v.padIndex == padIndex && v.hit < oldestKept)
+                    newest = juce::jmax (newest, v.hit);
+            oldestKept = newest;
         }
+        for (auto& v : voices)
+            if (v.active && ! v.killing && v.padIndex == padIndex && v.hit < oldestKept)
+                v.kill (kMonoFadeSec, sampleRate);
     }
 
     // Pick layers
@@ -532,12 +553,14 @@ void SamplerEngine::triggerPad (int padIndex, int note, int inputNote, int veloc
     if (numCandidates == 0)
         return;
 
+    const auto hit = ++hitSerial;
     for (int c = 0; c < numCandidates; ++c)
     {
         auto* v = allocateVoice();
         if (v == nullptr)
             break;
         startVoice (*v, pad, pad.layers[(size_t) candidates[c]], padIndex, note, inputNote, velocity);
+        v->hit = hit;
     }
 
     // "Simult" pads play along
@@ -906,80 +929,90 @@ int SamplerEngine::scheduleLoop (int numSamples) noexcept
     bpm = juce::jlimit (1.0, 999.0, bpm);
     loopTempo.store ((float) bpm, std::memory_order_relaxed);
 
-    if (loop == nullptr || ! loopPlaying.load (std::memory_order_relaxed) || (follow && ! host.playing) || numSamples <= 0)
+    if (loop == nullptr || ! loopPlaying.load (std::memory_order_relaxed) || (follow && ! host.playing))
     {
         loopPosition.store (-1.0f, std::memory_order_relaxed);
         loopPatternPlaying.store (-1, std::memory_order_relaxed);
         haveExpectedTick = false;
         return -1;
     }
+    if (numSamples <= 0)
+        return 0;       // an empty block (hosts send them to pass parameters): nothing moves
 
     const auto ticksPerSample = bpm / 60.0 * kLoopPpq / sampleRate;
     const auto blockTicks = numSamples * ticksPerSample;
     loopGateSamples = juce::jmax (1, (int) (loop->gateTicks / ticksPerSample));
 
     auto startTick = follow ? host.ppq * kLoopPpq : ownTicks;
+    const auto carryOn = haveExpectedTick && follow == wasFollowing && std::abs (startTick - expectedTick) < kHostJumpTicks;
+    wasFollowing = follow;
     if (! haveExpectedTick)
     {
         // Starting: the selected pattern, lined up with the host's bars (or from its top)
         playingPattern = loop->current;
         patternOrigin = 0.0;
     }
-    else if (std::abs (startTick - expectedTick) < 0.01)
-    {
-        // Hosts report positions with rounding errors: carry on from where the last block ended
-        // rather than playing a hit on the boundary twice (or not at all)
-        startTick = expectedTick;
-    }
-    else if (follow)
+    else if (follow && ! carryOn)
     {
         patternOrigin = 0.0;    // the host jumped: line the pattern up with its bars again
     }
 
+    // Hosts report positions with rounding errors, and a tempo change inside a block shifts them a
+    // little. Playing on from exactly where the last block ended means no hit on the boundary plays
+    // twice or gets lost; ending where the host's block ends means the loop never drifts from it.
+    const auto ahead = carryOn ? expectedTick - startTick : 0.0;
+    const auto toPlay = juce::jmax (0.0, blockTicks - ahead);
+    startTick += ahead;
+
     auto* pattern = &loop->patterns[(size_t) juce::jlimit (0, kLoopPatterns - 1, playingPattern)];
     auto length = (double) pattern->lengthTicks;
-    auto pos = std::fmod (startTick - (follow ? patternOrigin : 0.0), length);
-    if (pos < 0.0)
-        pos += length;
-    if (pos >= length)
-        pos = 0.0;
+    auto pos = ownTicks;
+    if (! carryOn || ! juce::exactlyEqual (length, patternLength))
+    {
+        pos = std::fmod (follow ? startTick - patternOrigin : ownTicks, length);
+        if (pos < 0.0)
+            pos += length;
+        if (pos >= length)
+            pos = 0.0;
+    }
     loopPosition.store ((float) pos, std::memory_order_relaxed);
     loopPatternPlaying.store (playingPattern, std::memory_order_relaxed);
 
     int count = 0;
     double done = 0.0;
-    for (int wraps = 0; done < blockTicks && wraps < 64; ++wraps)
+    for (int wraps = 0; wraps < 64; ++wraps)
     {
-        auto segmentEnd = juce::jmin (length, pos + (blockTicks - done));
+        const auto reachesEnd = pos + (toPlay - done) >= length;
+        const auto segmentEnd = reachesEnd ? length : pos + (toPlay - done);
         auto it = std::lower_bound (pattern->hits.begin(), pattern->hits.end(), pos,
                                     [] (const LoopRuntime::Hit& h, double t) { return h.tick < t; });
         for (; it != pattern->hits.end() && it->tick < segmentEnd; ++it)
         {
             if (count >= kMaxLoopEvents)
                 break;
-            auto offset = (int) ((done + (it->tick - pos)) / ticksPerSample);
+            auto offset = (int) ((ahead + done + (it->tick - pos)) / ticksPerSample);
             loopEvents[(size_t) count++] = { juce::jlimit (0, numSamples - 1, offset), it->pad, it->velocity };
         }
-        done += segmentEnd - pos;
-        pos = segmentEnd;
-        if (segmentEnd >= length)
+        if (! reachesEnd)
         {
-            // The end of the pattern: another pattern picked meanwhile starts here
-            pos = 0.0;
-            if (loop->current != playingPattern)
-            {
-                playingPattern = loop->current;
-                pattern = &loop->patterns[(size_t) playingPattern];
-                length = (double) pattern->lengthTicks;
-                patternOrigin = startTick + done;
-            }
+            pos = segmentEnd;
+            break;
+        }
+        // The end of the pattern: another pattern picked meanwhile starts here
+        done += segmentEnd - pos;
+        pos = 0.0;
+        if (loop->current != playingPattern)
+        {
+            playingPattern = loop->current;
+            pattern = &loop->patterns[(size_t) playingPattern];
+            length = (double) pattern->lengthTicks;
+            patternOrigin = startTick + done;
         }
     }
 
-    if (follow)
-        expectedTick = startTick + blockTicks;
-    else
-        ownTicks = expectedTick = pos;
+    ownTicks = pos;
+    patternLength = length;
+    expectedTick = follow ? startTick + toPlay : pos;
     haveExpectedTick = true;
     return count;
 }
@@ -1167,7 +1200,9 @@ void SamplerEngine::process (const OutputBus* outputs, int numSamples, const juc
         playLoopUntil (when);
         renderAll (position, when - position);
         position = juce::jmax (position, when);
-        handleMidi (metadata.getMessage());
+        // Notes and controllers only: getMessage() allocates for SysEx, which nothing here uses
+        if (metadata.numBytes <= 3)
+            handleMidi (metadata.getMessage());
     }
     playLoopUntil (numSamples);
     renderAll (position, numSamples - position);

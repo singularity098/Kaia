@@ -20,9 +20,10 @@ namespace
 SampleRef SampleRef::fromString (const juce::String& s)
 {
     SampleRef r;
-    auto bar = s.lastIndexOfChar ('|');
+    auto bar = s.indexOfIgnoreCase (".xpn|");
     if (bar > 0)
     {
+        bar += 4;
         r.file  = s.substring (0, bar);
         r.entry = s.substring (bar + 1);
     }
@@ -38,6 +39,42 @@ juce::String SampleRef::displayName() const
     auto path = entry.isNotEmpty() ? entry : file;
     auto name = path.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false);
     return name.upToLastOccurrenceOf (".", false, false);
+}
+
+void limitValues (Kit& kit)
+{
+    auto limit = [] (float& value, float low, float high, float fallback)
+    {
+        value = std::isfinite (value) ? juce::jlimit (low, high, value) : fallback;
+    };
+    constexpr float maxSemis = 120.0f, maxMs = 1.0e6f;
+
+    limit (kit.volumeDb, -100.0f, 48.0f, 0.0f);
+    limit (kit.tuneSemis, -maxSemis, maxSemis, 0.0f);
+    limit (kit.pitchBendRange, 0.0f, 96.0f, 2.0f);
+
+    const Pad fresh;
+    for (auto& p : kit.pads)
+    {
+        limit (p.volumeDb, -100.0f, 48.0f, fresh.volumeDb);
+        limit (p.pan, -1.0f, 1.0f, fresh.pan);
+        limit (p.tuneSemis, -maxSemis, maxSemis, fresh.tuneSemis);
+        limit (p.velToLevel, 0.0f, 1.0f, fresh.velToLevel);
+        limit (p.env.attackMs, 0.0f, maxMs, fresh.env.attackMs);
+        limit (p.env.holdMs, 0.0f, maxMs, fresh.env.holdMs);
+        limit (p.env.decayMs, 0.0f, maxMs, fresh.env.decayMs);
+        limit (p.env.sustain, 0.0f, 1.0f, fresh.env.sustain);
+        limit (p.env.releaseMs, 0.0f, maxMs, fresh.env.releaseMs);
+        limit (p.cutoffHz, 1.0f, 1.0e5f, fresh.cutoffHz);
+        limit (p.resonance, 0.0f, 1.0f, fresh.resonance);
+        limit (p.velToCutoff, 0.0f, 1.0f, fresh.velToCutoff);
+        for (auto& l : p.layers)
+        {
+            limit (l.gainDb, -100.0f, 48.0f, 0.0f);
+            limit (l.pan, -1.0f, 1.0f, 0.0f);
+            limit (l.tuneSemis, -maxSemis, maxSemis, 0.0f);
+        }
+    }
 }
 
 int defaultPadNote (int padIndex)
@@ -58,13 +95,18 @@ void copyPadKeepingNotes (Pad& target, const Pad& source)
 {
     auto note = target.note, lo = target.noteLow, hi = target.noteHigh;
     target = source;
-    if (! source.isKeygroup())
-        target.note = note;
-    else
-    {
-        target.noteLow = lo;
-        target.noteHigh = hi;
-    }
+    target.note = note;
+    target.noteLow = lo;
+    target.noteHigh = hi;
+}
+
+void clearPad (Pad& pad)
+{
+    Pad empty;
+    empty.note = pad.note;
+    empty.noteLow = pad.noteLow;
+    empty.noteHigh = pad.noteHigh;
+    pad = empty;
 }
 
 juce::String padName (int padIndex)
@@ -306,6 +348,7 @@ Kit Kit::fromXml (const juce::XmlElement& xml)
             p.layers.push_back (l);
         }
     }
+    limitValues (k);
     return k;
 }
 

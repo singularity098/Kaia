@@ -48,6 +48,7 @@ class SamplerEngine
 {
 public:
     static constexpr int kMaxVoices = 128;
+    static constexpr int kFadingVoices = 32;    // extra slots where voices over the limit fade out
     static constexpr int kNumOutputs = kNumAuxOutputs + 1;
 
     SamplerEngine();
@@ -134,6 +135,7 @@ private:
         bool instrument = false; // Keys mode's instrument: drum chokes and drum note-offs leave it alone
         bool noteHeld = true;
         juce::uint64 serial = 0;
+        juce::uint64 hit = 0;   // drum pads: the hit that started it (its layers share the number)
         int gateLeft = -1;      // loop hits on note-on pads: samples until the "note" is released
 
         double pos = 0.0, baseInc = 1.0, inc = 1.0;
@@ -196,8 +198,9 @@ private:
     juce::uint32 nextRandom() noexcept;
 
     double sampleRate = 48000.0;
-    std::array<Voice, kMaxVoices> voices;
+    std::array<Voice, kMaxVoices + kFadingVoices> voices;
     juce::uint64 voiceSerial = 0;
+    juce::uint64 hitSerial = 0;
 
     std::atomic<KitRuntime*> pending { nullptr };
     KitRuntime* current = nullptr;
@@ -222,7 +225,10 @@ private:
     std::atomic<juce::uint32> loopStarts { 0 };     // bumped by every start: restarts the own clock
     HostTransport host;
     juce::uint32 seenLoopStarts = 0;
-    double ownTicks = 0.0, expectedTick = 0.0;
+    double ownTicks = 0.0;                    // position in the playing pattern where the last block ended
+    double expectedTick = 0.0;                // the same on the clock followed (the host's, or our own)
+    double patternLength = 0.0;               // of the playing pattern in the last block
+    bool wasFollowing = false;
     double patternOrigin = 0.0;               // host tick where the playing pattern started (synced)
     int playingPattern = 0;
     bool haveExpectedTick = false;
