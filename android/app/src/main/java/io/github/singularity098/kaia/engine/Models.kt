@@ -276,7 +276,8 @@ data class LibraryItem(
             o.optInt("pack"), o.optInt("item"), o.optString("name"), o.optString("folder"), o.optString("ref"),
             o.optString("key"), o.optBoolean("fav"), o.optString("preview"), o.optString("packTitle"), o.optString("path"),
         )
-        fun list(a: JSONArray?) = a.objects { from(it) }
+        /** Without repeats: a zip may hold two entries of one name, and lists need unique keys */
+        fun list(a: JSONArray?) = a.objects { from(it) }.distinctBy { it.ref }
     }
 }
 

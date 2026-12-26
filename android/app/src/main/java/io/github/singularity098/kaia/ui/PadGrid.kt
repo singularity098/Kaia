@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -162,6 +163,7 @@ fun PadGrid(modifier: Modifier = Modifier) {
     val bank = state.selectedBank
     var gridSize by remember { mutableStateOf(IntSize.Zero) }
     val touch = remember { TouchTracker() }
+    DisposableEffect(touch) { onDispose { touch.stopAll() } }     // the tab may change while a pad is held
     val fixedVelocity = remember { KaiaStore.setting("touchVelocity", "position") == "full" }
     val keys = KaiaStore.keys
 
@@ -203,28 +205,41 @@ fun PadGrid(modifier: Modifier = Modifier) {
 
 
 private class TouchTracker {
-    /** per pointer: the pad it plays (-1 = none), its velocity and its last position; Keys mode: the note */
-    private class Finger(var pad: Int, val velocity: Int, var x: Float, var y: Float, var note: Int = -1)
+    /**
+     * Per pointer: the pad it's on (-1 = none), its velocity and its last position; what it plays: the
+     * drum pad, or in Keys mode a note
+     */
+    private class Finger(var pad: Int, val velocity: Int, var x: Float, var y: Float, var drum: Boolean = false, var note: Int = -1)
     private val fingers = HashMap<Int, Finger>()
+
+    /** Stops what the finger plays, whatever mode the grid is in by now (Keys mode may be toggled while a pad is held) */
+    private fun stop(f: Finger) {
+        if (f.drum) Native.padUp(f.pad)
+        if (f.note >= 0) Native.keyUp(f.note)
+        f.drum = false
+        f.note = -1
+    }
+
+    fun stopAll() {
+        for (f in fingers.values) stop(f)
+        fingers.clear()
+    }
 
     /** keyNotes: Keys mode, the note of each pad of the bank (pads play the instrument), else null */
     fun handle(e: MotionEvent, size: IntSize, bank: Int, numPads: Int, fixedVelocity: Boolean, keyNotes: List<Int>?,
                onDown: () -> Unit) {
         if (size.width <= 0 || size.height <= 0) return
-        // a pad starts and stops: the drum pad, or in Keys mode its note (kept, as the octave may change while held)
+        // a pad starts: the drum pad, or in Keys mode its note (kept, as the octave may change while held)
         fun start(f: Finger, pad: Int) {
             f.pad = pad
             if (pad < 0) return
-            if (keyNotes == null) Native.padDown(pad, f.velocity)
-            else {
+            if (keyNotes == null) {
+                f.drum = true
+                Native.padDown(pad, f.velocity)
+            } else {
                 f.note = keyNotes.getOrElse(pad % 16) { -1 }
                 if (f.note >= 0) Native.keyDown(f.note, f.velocity)
             }
-        }
-        fun stop(f: Finger) {
-            if (f.pad >= 0 && keyNotes == null) Native.padUp(f.pad)
-            if (f.note >= 0) Native.keyUp(f.note)
-            f.note = -1
         }
         val cellW = size.width / 4f
         val cellH = size.height / 4f
@@ -281,10 +296,7 @@ private class TouchTracker {
                 val id = e.getPointerId(e.actionIndex)
                 fingers.remove(id)?.let { stop(it) }
             }
-            MotionEvent.ACTION_CANCEL -> {
-                for (f in fingers.values) stop(f)
-                fingers.clear()
-            }
+            MotionEvent.ACTION_CANCEL -> stopAll()
         }
     }
 }

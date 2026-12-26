@@ -4,6 +4,7 @@
 #include <jni.h>
 #if ! KAIA_HOST_TEST
  #include <amidi/AMidi.h>
+ #include <semaphore.h>
 #endif
 
 namespace kaia
@@ -43,7 +44,7 @@ private:
     static constexpr int kFifoSize = 2048;
     juce::AbstractFifo fifo { kFifoSize };
     std::array<std::array<juce::uint8, 4>, kFifoSize> events {};   // 3 bytes + size
-    juce::WaitableEvent wake;
+    sem_t wake;                 // not a juce::WaitableEvent: signalling one takes a lock
 
     std::mutex portLock;
     AMidiDevice* device = nullptr;

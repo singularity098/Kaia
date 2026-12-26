@@ -222,8 +222,11 @@ fun KMenuItem(text: String, selected: Boolean = false, enabled: Boolean = true, 
 // ----------------------------------------------------------------------------------------------
 // Values
 
-/** JUCE's NormalisableRange with setSkewForCentre: value <-> 0..1 */
-class SkewRange(val min: Float, val max: Float, centre: Float? = null, val interval: Float = 0f) {
+/**
+ * JUCE's NormalisableRange with setSkewForCentre: value <-> 0..1. A data class: controls restart their
+ * gesture when the range changes, so one built in a composable must equal the one before.
+ */
+data class SkewRange(val min: Float, val max: Float, val centre: Float? = null, val interval: Float = 0f) {
     private val skew = if (centre == null) 1.0 else ln(0.5) / ln(((centre - min) / (max - min)).toDouble())
     fun toProportion(v: Float): Float {
         val p = ((v - min) / (max - min)).coerceIn(0f, 1f)
@@ -251,6 +254,7 @@ fun Knob(
     val change by rememberUpdatedState(onChange)
     var proportion by remember { mutableFloatStateOf(range.toProportion(value)) }
     var dragging by remember { mutableStateOf(false) }
+    val currentValue by rememberUpdatedState(value)
     LaunchedEffect(value) { if (!dragging) proportion = range.toProportion(value) }
     Column(modifier.widthIn(min = size + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         KText(caption, style = Kaia.type.small, color = if (enabled) c.textDim else c.textDim.copy(alpha = 0.4f))
@@ -258,15 +262,16 @@ fun Knob(
             Modifier.padding(vertical = 3.dp).size(size)
                 .pointerInput(enabled, range) {
                     if (!enabled) return@pointerInput
+                    var last = 0f             // the value the drag has reached
                     detectDragGestures(
-                        onDragStart = { dragging = true },
+                        onDragStart = { dragging = true; last = currentValue },
                         onDragEnd = { dragging = false },
                         onDragCancel = { dragging = false },
                     ) { change, delta ->
                         change.consume()
                         proportion = (proportion + (delta.x - delta.y) / (size.toPx() * 4f)).coerceIn(0f, 1f)
                         val v = range.fromProportion(proportion)
-                        if (v != value) change(v)
+                        if (v != last) { last = v; change(v) }
                     }
                 }
                 .pointerInput(enabled, default) {

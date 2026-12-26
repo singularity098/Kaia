@@ -355,7 +355,7 @@ void applyPadPatch (Pad& pad, const juce::var& v)
     if (has (v, "polyphony"))   pad.polyphony = juce::jlimit (0, 64, getI (v, "polyphony"));
     if (has (v, "mute"))        pad.mute = getB (v, "mute");
     if (has (v, "solo"))        pad.solo = getB (v, "solo");
-    if (has (v, "clear"))       { auto note = pad.note; pad = Pad(); pad.note = note; }
+    if (has (v, "clear"))       clearPad (pad);
     if (has (v, "removeLayer"))
     {
         auto i = getI (v, "removeLayer");
@@ -367,9 +367,9 @@ void applyPadPatch (Pad& pad, const juce::var& v)
 void applyLayerPatch (Layer& l, const juce::var& v)
 {
     if (has (v, "enabled"))   l.enabled = getB (v, "enabled");
-    if (has (v, "gainDb"))    l.gainDb = juce::jlimit (-60.0f, 12.0f, getF (v, "gainDb"));
+    if (has (v, "gainDb"))    { auto d = getF (v, "gainDb"); l.gainDb = d <= -59.95f ? -100.0f : juce::jlimit (-60.0f, 12.0f, d); }
     if (has (v, "pan"))       l.pan = juce::jlimit (-1.0f, 1.0f, getF (v, "pan"));
-    if (has (v, "tune"))      l.tuneSemis = juce::jlimit (-36.0f, 36.0f, getF (v, "tune"));
+    if (has (v, "tune"))      l.tuneSemis = juce::jlimit (-48.0f, 48.0f, getF (v, "tune"));
     if (has (v, "velLow"))    l.velLow = juce::jlimit (0, 127, getI (v, "velLow"));
     if (has (v, "velHigh"))   l.velHigh = juce::jlimit (0, 127, getI (v, "velHigh"));
     if (has (v, "reverse"))   l.reverse = getB (v, "reverse");

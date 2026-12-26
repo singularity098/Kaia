@@ -54,7 +54,9 @@ The owner built this to replace Kontakt Player for drum libraries because Kontak
 ```
 Source/
   Model/Kit.h/.cpp          Kit / Pad / Layer data model, XML (de)serialisation for plugin state,
-                            MPC default pad->note map, MPC fader-law helpers
+                            MPC default pad->note map, MPC fader-law helpers; limitValues (every kit
+                            from outside passes through it: NaN/inf and absurd values never reach the
+                            engine), clearPad / copyPadKeepingNotes (keep a pad's note or key range)
   Model/TriggerMap          e-drum modules (note -> DrumZone tables), fixed zone->pad layout,
                             editable note table + custom maps (drum-maps/*.kaiamap), learned notes;
                             resolve() = which pads each MIDI note plays
@@ -162,7 +164,8 @@ accent uses still match. Knobs are tick rings in gradient themes, toggled button
 instead of filled. `KaiaEditor::themeChanged()` applies a new theme to an open window:
 `restyleComponents()` swaps colours set with `setColour` (stored as `jcclr_` properties) from the old
 theme's tokens to the new one's and re-sets uiFont() fonts on Labels/TextEditors, then
-`sendLookAndFeelChange()`. "Tint pads" (`fillPadTint()`) lays the theme's `dominant` colour over the
+`sendLookAndFeelChange()`. The tokens are shared by every open editor, so each compares the settings
+with the theme it shows itself (`shownTheme`, `shownTint`, `shownColours`), not with `Colours::theme`. "Tint pads" (`fillPadTint()`) lays the theme's `dominant` colour over the
 pads at 13% (6% empty). Add a theme by appending to `themes()` (names are stored in settings: never
 rename one).
 
@@ -175,6 +178,10 @@ repaint through `content`. The size is kept per instance and in the state (`edit
 Hosts that resize the editor's window through X alone (Carla 2.5 for VST3, so Carlita) only resize
 the plugin wrapper's component: `KaiaEditor::parentSizeChanged()` takes its size (not in the
 standalone app, which lays the editor out itself).
+
+A host can close the editor at any moment, also with a menu or dialog open: callbacks of
+`showMenuAsync`, `enterModalState`, `showAsync` and `callAsync` run after that too, so they check a
+`SafePointer` (tree rows, which a rebuild deletes: a `juce::WeakReference`) before touching `this`.
 
 Namespace is `kaia`. Code style follows JUCE (4-space indent, `function (args)` with a space,
 braces on their own line).
@@ -229,7 +236,10 @@ braces on their own line).
   each bar, a pair cut by the bar line stays straight), so runtime hits have fractional ticks.
   Patterns: the runtime holds all 8 and `current`; the audio thread plays `playingPattern` and
   switches to `current` only at the end of the playing pattern (when starting: right away). Synced,
-  a pattern's position is `(host tick - patternOrigin) mod length`: the origin is the switch point,
+  a pattern's position is `(host tick - patternOrigin) mod length` when it starts or the host jumps by
+  more than a tick (`kHostJumpTicks`); otherwise every block plays on from exactly where the last one
+  ended (`ownTicks`) up to where the host's block ends, so rounding neither doubles nor drops a hit on a
+  block boundary (KaiaTests `looptiming`: keep it passing). The origin is the switch point,
   reset to 0 (the host's bars) when starting or when the host jumps. `getPlayingPattern()` (-1 when
   stopped) drives the UI's playhead (only on the shown pattern) and the blinking queued button.
   MIDI out (`Loop::output`): `sendLoopNote` writes note-ons into a fixed array, with the pad's
@@ -359,7 +369,10 @@ Keygroup programs ignore the map. The map is global (settings) and also saved pe
 (`<TriggerMap>` in `KaiaState`); projects without one keep the instance's default.
 
 Engine behaviour worth knowing: velocity -> level is linear amplitude scaled by `velToLevel`;
-pan is a balance law (centre = unity); chokes fade in 5 ms, mono retrigger 3 ms; loops only apply
+pan is a balance law (centre = unity); chokes fade in 5 ms, mono retrigger 3 ms; at most 128 voices
+sound (`kMaxVoices`), then a released one (else the oldest) fades out in one of 32 spare slots
+(`kFadingVoices`) rather than clicking; a pad's `polyphony` counts hits, however many layers each
+starts (`Voice::hit`); loops only apply
 in note-on mode and only with the `playLoops` setting on; program individual-output routing is ignored (all pads start on Main).
 
 Encrypted (copy-protected) expansions are detected and reported. Do not add decryption.
@@ -404,7 +417,9 @@ there; check the Actions tab on github.com (or ask the owner) after pushing.
 ```sh
 ./build/KaiaTests_artefacts/Release/KaiaTests                 # all checks must pass
 ./build/KaiaTests_artefacts/Release/KaiaTests --real-data DIR  # optional: real MPC files
+./build/KaiaTests_artefacts/Release/KaiaTests --only loop,looptiming --workdir DIR   # some of them (names: main())
 ```
+`--only` with a `--workdir` each (its contents are deleted) lets slow builds (sanitizers) run in parallel.
 Tests set `KAIA_CONFIG_DIR` to their work dir, so they never touch the real config folder. For
 `KaiaUiSnapshot` set it yourself.
 
@@ -485,9 +500,11 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   700 ms after a tap `analyseTap` (`TapAnalysis.cpp`, plain C++) finds the beep (demodulated at 2 kHz,
   located by its length) and the tap's click before it: the whole chain, like OboeTester. Taps at least
   1.2 s apart. MIDI from Kotlin's
-  `MidiReceiver` goes through `pushMidi` (a mutex among producers only) into an `AbstractFifo` that
-  the callback drains: nothing on the audio path allocates or locks. Loop MIDI out: the callback
-  pushes into `MidiOut`'s FIFO, a thread sends through AMidi. Disconnects reopen the stream.
+  `MidiReceiver`s (one per output port of every device) goes through `pushMidi` (a mutex among producers
+  only; a `MidiStreamParser` per port, as running status and cut messages belong to one stream) into an
+  `AbstractFifo` that the callback drains: nothing on the audio path allocates or locks. Loop MIDI out:
+  the callback pushes into `MidiOut`'s FIFO and posts a semaphore (a `juce::WaitableEvent` would lock),
+  a thread sends through AMidi. Disconnects reopen the stream.
 * UI: `KaiaStore` holds Compose state rebuilt from JSON (`JsonBridge`: kit, pad, state, loop) after
   change messages and our own edits; edits go through JSON patches (`applyPadPatch` etc.). Per-frame
   values come from `Native.poll` (int/float arrays) in one `withFrameNanos` loop and are only read in
@@ -495,7 +512,9 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   for the grid, `requestUnbufferedDispatch` on touch-down (no waiting for the next frame), velocity
   from the touch's height; a finger sliding onto another pad releases the old one and plays the new
   one at its landing velocity (`TouchTracker.slide` walks the path, history included, so fast swipes
-  don't skip pads; the selection stays on the landing pad). No long press on the pads (owner's
+  don't skip pads; the selection stays on the landing pad). `padUp` releases the note `padDown` played
+  (`Session::heldNotes`), whatever the kit, the pad's note or the mode are by then; anything that calls
+  `padDown` in a gesture calls `padUp` in a `finally`. No long press on the pads (owner's
   request, 2026-12-13: a held pad may be sustaining a note): the pad menu (`PadMenu`) opens from the
   ⋮ button at the end of the bank bar, for the selected pad; Keys mode's menu from its sound button.
   Bank buttons share the bar's width but stay at least 44dp wide (room for the letter); when eight
@@ -510,7 +529,8 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   canvas so it fits the splash screen's 72dp circle); `values-v31/themes.xml` sets the Android 12+
   splash screen's colours. A legacy PNG alone was shown on a white circle while the app started.
 * The session (`getStateInformation`) is saved to `files/kaia/session.kaiastate` on pause and
-  restored at start on a background thread (like a host). Storage: `MANAGE_EXTERNAL_STORAGE`, so
+  restored at start on a background thread (like a host; `KaiaStore.restoring` keeps a pause meanwhile
+  from saving over it). Storage: `MANAGE_EXTERNAL_STORAGE`, so
   the library, Files tab and kits use plain paths (Kaia still never writes outside its folder).
 * Not on Android: aux outputs, DAW sync (the loop always runs on its own clock), MIDI file drag
   (Share instead), pad on/off (owner's request: it's for e-drum MIDI; `KaiaStore.refreshAll()`
@@ -519,8 +539,8 @@ secrets `ANDROID_KEYSTORE_BASE64` (decoded by CI to `ANDROID_KEYSTORE_PATH`), `A
   own row) plus a collapsible *Setup* panel (closed by default on phones); the cell canvas paints on
   every drag, so scrolling is `BarNavigator` (page arrows over the labels + an overview strip).
 * Tests without a device: `app/src/test/cpp` builds libkaia for Linux (`KAIA_HOST_TEST`: Oboe/AMidi
-  stubs, `NativeTest.pump/render`); Robolectric runs `EngineTest` and the Roborazzi screenshot
-  tests against it (android/README.md). Run them after changing the bridge or the UI and look at the
+  stubs, `NativeTest.pump/render`); Robolectric runs `EngineTest`, `GestureTest` (touches on the pads and
+  controls) and the Roborazzi screenshot tests against it (android/README.md). Run them after changing the bridge or the UI and look at the
   PNGs. The emulator needs KVM, which the agent sandbox doesn't have.
 
 ## Versions, builds and updates

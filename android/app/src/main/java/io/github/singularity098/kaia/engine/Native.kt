@@ -127,7 +127,7 @@ object Native {
     @JvmStatic external fun deleteLoopBeat(path: String): Boolean
 
     /** MIDI threads. */
-    @JvmStatic external fun midiIn(data: ByteArray, offset: Int, count: Int)
+    @JvmStatic external fun midiIn(stream: Int, data: ByteArray, offset: Int, count: Int)
     @JvmStatic external fun openMidiOut(device: MidiDevice, port: Int): Boolean
     @JvmStatic external fun closeMidiOut()
 

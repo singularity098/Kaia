@@ -33,14 +33,15 @@ CI decodes the `ANDROID_KEYSTORE_BASE64` secret), else with the debug key.
 The JVM tests load a Linux build of libkaia (Oboe and AMidi replaced by stubs, plus hooks that pump
 JUCE's message queue and render audio offline) and run the real app under Robolectric:
 `EngineTest` checks the JNI bridge against the engine (loading the demo kit, pad and MIDI audio,
-edits, loop, state save/restore, drum maps); `PhoneScreenshots` and `TabletScreenshots` render every
+edits, loop, state save/restore, drum maps); `GestureTest` touches the pads, knobs and value boxes;
+`PhoneScreenshots` and `TabletScreenshots` render every
 screen with Roborazzi into `app/build/outputs/roborazzi/`. They need Python 3 with numpy
 (`tools/make_demo_pack.py`) and are skipped without the host library.
 
 ```sh
 cmake -S app/src/test/cpp -B /tmp/kaia-host -G Ninja -DKAIA_JUCE_DIR=/path/to/JUCE -DCMAKE_BUILD_TYPE=Release
 cmake --build /tmp/kaia-host
-./gradlew testDebugUnitTest -PkaiaHostLibDir=/tmp/kaia-host            # engine tests
+./gradlew testDebugUnitTest -PkaiaHostLibDir=/tmp/kaia-host            # engine and gesture tests
 ./gradlew recordRoborazziDebug -PkaiaHostLibDir=/tmp/kaia-host         # screenshots
 ```
 

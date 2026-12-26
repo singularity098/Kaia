@@ -56,7 +56,7 @@ private val decayRange = SkewRange(0f, 10000f, 400f, 0.1f)
 private val cutoffRange = SkewRange(20f, 20000f, 1000f, 1f)
 private val velRange = SkewRange(0f, 127f, null, 1f)
 private val layerDbRange = SkewRange(-60f, 12f, -12f, 0.1f)
-private val layerTuneRange = SkewRange(-36f, 36f, null, 0.1f)
+private val layerTuneRange = SkewRange(-48f, 48f, null, 0.1f)
 
 private val triggerNames = listOf("One shot", "Note on", "Note off")
 private val layerModeNames = listOf("Velocity", "Cycle", "Random")
@@ -179,8 +179,11 @@ fun PlayButton(pad: PadInfo) {
                 awaitEachGesture {
                     awaitFirstDown()
                     Native.padDown(pad.index, 110)
-                    do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
-                    Native.padUp(pad.index)
+                    try {
+                        do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
+                    } finally {
+                        Native.padUp(pad.index)       // also when the gesture is cancelled
+                    }
                 }
             }
             .padding(horizontal = 16.dp),

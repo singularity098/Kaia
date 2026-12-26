@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "MidiStreamParser.h"
 #if ! KAIA_HOST_TEST
  #include <oboe/Oboe.h>
 #endif
@@ -10,6 +11,8 @@ namespace kaia
 
 class MidiOut;
 
+constexpr int kMidiStreams = 32;      // MIDI ports told apart (each its own MidiStreamParser)
+
 // Plays the processor through an Oboe output stream (AAudio, or OpenSL ES on old devices) and feeds
 // it the MIDI that arrives from Android's MIDI devices. The audio callback never allocates, locks
 // or blocks: MIDI comes in through a lock-free FIFO, and the processor's own engine handles the rest.
@@ -18,14 +21,13 @@ class MidiOut;
 class AudioHost
 {
 public:
-    AudioHost (KaiaProcessor& p, MidiOut&) : processor (p)  { midi.ensureSize (8192); }
+    AudioHost (KaiaProcessor& p, MidiOut&) : processor (p)  { midi.ensureSize (32768); }
     bool start()                                { prepare(); running = true; return true; }
     void stop()                                 { running = false; }
     bool isRunning() const noexcept             { return running; }
-    void pushMidi (const juce::uint8* data, int numBytes)
+    void pushMidi (int stream, const juce::uint8* data, int numBytes)
     {
-        for (int i = 0; i + 2 < numBytes; i += 3)
-            midi.addEvent (data + i, 3, 0);
+        parsers[(size_t) stream % kMidiStreams].parse (data, numBytes, [this] (const juce::uint8* m, int size) { midi.addEvent (m, size, 0); });
     }
     void setBufferBursts (int) noexcept         {}
     void setAskForMMap (bool) noexcept          {}
@@ -59,6 +61,7 @@ private:
     }
     KaiaProcessor& processor;
     juce::MidiBuffer midi;
+    std::array<MidiStreamParser, kMidiStreams> parsers;
     bool running = false, prepared = false;
 };
 #else
@@ -73,8 +76,9 @@ public:
     void stop();
     bool isRunning() const noexcept             { return stream != nullptr; }
 
-    // Any thread except the audio thread (several MIDI devices may call it at once)
-    void pushMidi (const juce::uint8* data, int numBytes);
+    // Any thread except the audio thread (several MIDI devices may call it at once). `stream` tells
+    // the ports apart: each one's bytes are read on their own.
+    void pushMidi (int stream, const juce::uint8* data, int numBytes);
 
     // 0 = let the device choose. Takes effect on the next start().
     void setBufferBursts (int bursts) noexcept  { bufferBursts = juce::jlimit (1, 8, bursts); }
@@ -136,9 +140,7 @@ private:
     juce::AbstractFifo midiFifo { kMidiFifoSize };
     std::array<MidiEvent, kMidiFifoSize> midiEvents {};
     std::mutex midiWriteLock;                  // MIDI producers only (several devices may send at once)
-
-    // The running MIDI status of each device stream ("running status": status byte omitted)
-    juce::uint8 runningStatus = 0;
+    std::array<MidiStreamParser, kMidiStreams> parsers;
 };
 #endif
 

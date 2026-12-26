@@ -339,8 +339,11 @@ private fun StepGrid(loop: LoopInfo, modifier: Modifier, compact: Boolean) {
                                     awaitFirstDown()
                                     KaiaStore.selectPad(pad)
                                     Native.padDown(pad, 110)
-                                    do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
-                                    Native.padUp(pad)
+                                    try {
+                                        do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
+                                    } finally {
+                                        Native.padUp(pad)         // also when the gesture is cancelled
+                                    }
                                 }
                             }
                             .padding(horizontal = if (compact) 4.dp else 6.dp),

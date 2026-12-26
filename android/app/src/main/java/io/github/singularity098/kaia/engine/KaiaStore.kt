@@ -83,7 +83,11 @@ object KaiaStore {
     // --- Session: the processor's state saved like a DAW project, restored at the next start ---
     private val sessionFile get() = File(configDir, "session.kaiastate")
 
+    /** The last session is still being loaded: what the processor holds isn't worth saving yet */
+    private var restoring = false
+
     fun saveSession() {
+        if (restoring) return          // it would replace the saved session with a half-loaded one
         runCatching {
             val tmp = File(configDir, "session.kaiastate.tmp")
             tmp.writeBytes(Native.saveState())
@@ -96,7 +100,11 @@ object KaiaStore {
         val f = sessionFile
         if (!f.isFile) return
         val data = runCatching { f.readBytes() }.getOrNull() ?: return
-        Thread({ runCatching { Native.restoreState(data) } }, "Kaia restore").start()
+        restoring = true
+        Thread({
+            runCatching { Native.restoreState(data) }
+            main.post { restoring = false }        // after the restored kit, which JUCE posted before returning
+        }, "Kaia restore").start()
     }
 
     // --- Refresh ---

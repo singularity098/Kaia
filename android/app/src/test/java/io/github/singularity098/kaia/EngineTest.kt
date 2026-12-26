@@ -48,8 +48,52 @@ class EngineTest {
         Native.startAudio()
         peak(512)
         val note = KaiaStore.kit.pads[1].note
-        Native.midiIn(byteArrayOf(0x99.toByte(), note.toByte(), 100), 0, 3)
+        Native.midiIn(0, byteArrayOf(0x99.toByte(), note.toByte(), 100), 0, 3)
         assertTrue(peak(4096) > 0.01f)
+    }
+
+    @Test fun midiStreamsAreReadOnTheirOwn() {
+        Native.startAudio()
+        peak(512)
+        val first = KaiaStore.kit.pads[0].note.toByte()
+        val second = KaiaStore.kit.pads[1].note.toByte()
+        val before = intArrayOf(hits(0), hits(1))
+        // Port 0's message is cut by port 1's; both use running status for a second hit
+        Native.midiIn(0, byteArrayOf(0x99.toByte(), first), 0, 2)
+        Native.midiIn(1, byteArrayOf(0x89.toByte(), second, 0, 0x99.toByte(), second, 90), 0, 6)
+        Native.midiIn(0, byteArrayOf(100, first, 80), 0, 3)
+        Native.midiIn(1, byteArrayOf(0xF8.toByte(), second, 70), 0, 3)
+        peak(512)
+        assertEquals("pad 1", before[0] + 2, hits(0))
+        assertEquals("pad 2", before[1] + 2, hits(1))
+    }
+
+    private fun hits(pad: Int): Int {
+        val live = KaiaStore.live
+        live.poll(0)
+        return live.padHits[pad].intValue
+    }
+
+    @Test fun heldPadIsReleasedAfterItsNoteOrTheKitChanged() {
+        Native.startAudio()
+        peak(512)
+        fun hold() {      // the kick: it rings for over half a second
+            KaiaStore.editPad(1, "trigger" to 1, "release" to 1f)     // plays while held
+            Native.padDown(1, 127)
+            val p = peak(2048)
+            assertTrue("sounds while held ($p)", p > 0.01f)
+        }
+        hold()
+        KaiaStore.editPad(1, "note" to 100)
+        Native.padUp(1)
+        peak(2048)
+        assertTrue("released after its note changed", peak(2048) < 1e-4f)
+
+        hold()
+        KaiaStore.newEmptyKit()
+        Native.padUp(1)
+        peak(2048)
+        assertTrue("released after the kit changed", peak(2048) < 1e-4f)
     }
 
     @Test fun deleteProgramFromXpn() {

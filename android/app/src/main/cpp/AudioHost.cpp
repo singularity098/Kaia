@@ -42,7 +42,7 @@ AudioHost::AudioHost (KaiaProcessor& p, MidiOut& out) : processor (p), midiOut (
 {
     numChannels = juce::jmax (2, processor.getTotalNumOutputChannels());
     buffer.setSize (numChannels, kMaxBlock);
-    midi.ensureSize (8192);
+    midi.ensureSize (32768);      // a full FIFO (9 bytes per event) and the loop's notes, without allocating
 }
 
 AudioHost::~AudioHost()
@@ -163,46 +163,18 @@ AudioHost::Info AudioHost::getInfo()
 }
 
 //==============================================================================
-void AudioHost::pushMidi (const juce::uint8* data, int numBytes)
+void AudioHost::pushMidi (int streamIndex, const juce::uint8* data, int numBytes)
 {
     std::lock_guard<std::mutex> sl (midiWriteLock);
-
-    // Splits a byte stream into channel messages (running status allowed); system messages are skipped
-    for (int i = 0; i < numBytes;)
+    parsers[(size_t) streamIndex % kMidiStreams].parse (data, numBytes, [this] (const juce::uint8* bytes, int size)
     {
-        auto b = data[i];
-        if (b >= 0xf8) { ++i; continue; }                      // realtime (clock, active sensing)
-        if (b >= 0xf0)                                         // sysex and other system messages
-        {
-            runningStatus = 0;
-            ++i;
-            while (i < numBytes && data[i] < 0x80)
-                ++i;
-            continue;
-        }
-
-        juce::uint8 status;
-        if (b & 0x80) { status = b; ++i; runningStatus = status; }
-        else if (runningStatus != 0) status = runningStatus;
-        else { ++i; continue; }
-
-        const auto type = status & 0xf0;
-        const int dataBytes = (type == 0xc0 || type == 0xd0) ? 1 : 2;
-        if (i + dataBytes > numBytes)
-            break;
-
-        MidiEvent e {};
-        e.bytes[0] = status;
-        for (int d = 0; d < dataBytes; ++d)
-            e.bytes[1 + d] = data[i + d] & 0x7f;
-        e.size = (juce::uint8) (1 + dataBytes);
-        i += dataBytes;
-
         auto scope = midiFifo.write (1);
         if (scope.blockSize1 + scope.blockSize2 == 0)
-            break;                                              // full: drop
-        midiEvents[(size_t) (scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)] = e;
-    }
+            return;                                             // full: drop
+        auto& e = midiEvents[(size_t) (scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)];
+        std::copy (bytes, bytes + size, e.bytes);
+        e.size = (juce::uint8) size;
+    });
 }
 
 void AudioHost::drainMidi()

@@ -29,12 +29,17 @@ object MidiController {
 
     private var manager: MidiManager? = null
     private val main = Handler(Looper.getMainLooper())
-    private val openInputs = mutableMapOf<Int, Pair<MidiDevice, MidiOutputPort>>()
+    private class Input(val device: MidiDevice, val ports: List<Pair<MidiOutputPort, MidiReceiver>>)
+    private val openInputs = mutableMapOf<Int, Input>()
+    private val opening = mutableSetOf<Int>()          // device ids being opened (it takes a moment)
     private var openOut: MidiDevice? = null
+    private var outRequest = 0                         // the latest setOut(); an older one's device is closed again
+    private var nextStream = 0
 
-    private val receiver = object : MidiReceiver() {
+    /** One per port: the native side reads each stream on its own (running status, split messages) */
+    private class PortReceiver(private val stream: Int) : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-            Native.midiIn(msg, offset, count)
+            Native.midiIn(stream, msg, offset, count)
         }
     }
 
@@ -47,6 +52,7 @@ object MidiController {
         m.registerDeviceCallback(object : MidiManager.DeviceCallback() {
             override fun onDeviceAdded(device: MidiDeviceInfo) = refresh()
             override fun onDeviceRemoved(device: MidiDeviceInfo) {
+                opening -= device.id
                 close(device.id)
                 if (outDevice.value == device.id) closeOut()
                 refresh()
@@ -81,20 +87,24 @@ object MidiController {
 
     private fun open(d: Device) {
         val m = manager ?: return
+        if (d.id in openInputs || !opening.add(d.id)) return
         m.openDevice(d.info, { device ->
+            val wanted = opening.remove(d.id) && d.name !in disabled      // unplugged or switched off meanwhile?
             if (device == null) return@openDevice
             // Listen on every output port of the device (modules with several ports send on any)
-            val port = device.openOutputPort(0)
-            if (port == null) { device.close(); return@openDevice }
-            port.connect(receiver)
-            openInputs[d.id] = device to port
+            val ports = if (!wanted) emptyList() else (0 until d.outputs).mapNotNull { n ->
+                device.openOutputPort(n)?.let { port -> port to PortReceiver(nextStream++ and 31).also { port.connect(it) } }
+            }
+            if (ports.isEmpty()) { device.close(); return@openDevice }
+            openInputs[d.id] = Input(device, ports)
             if (d.id !in connected) connected += d.id
         }, main)
     }
 
     private fun close(id: Int) {
-        openInputs.remove(id)?.let { (device, port) ->
-            runCatching { port.disconnect(receiver); port.close(); device.close() }
+        openInputs.remove(id)?.let { input ->
+            for ((port, receiver) in input.ports) runCatching { port.disconnect(receiver); port.close() }
+            runCatching { input.device.close() }
         }
         connected.remove(id)
     }
@@ -111,9 +121,11 @@ object MidiController {
         if (remember) KaiaStore.setSetting("midiOutDevice", d?.name ?: "")
         if (d == null) return
         val m = manager ?: return
+        val request = outRequest
         m.openDevice(d.info, { device ->
             if (device == null) return@openDevice
-            if (Native.openMidiOut(device, 0)) {
+            if (request != outRequest) device.close()       // another output was chosen meanwhile
+            else if (Native.openMidiOut(device, 0)) {
                 openOut = device
                 outDevice.value = d.id
             } else device.close()
@@ -121,6 +133,7 @@ object MidiController {
     }
 
     private fun closeOut() {
+        outRequest++
         Native.closeMidiOut()
         openOut?.let { runCatching { it.close() } }
         openOut = null

@@ -87,7 +87,7 @@ private object Covers {
 
     fun load(path: String): ImageBitmap? {
         cache.get(path)?.let { return it }
-        if (path in missing) return null
+        if (synchronized(missing) { path in missing }) return null
         val bytes = Native.packArtwork(path)
         val bmp = bytes?.let {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -109,7 +109,7 @@ private object Covers {
 private object LibraryView {
     var query by mutableStateOf("")
     var favOnly by mutableStateOf(false)
-    var openPack by mutableStateOf(-1)
+    var openPack by mutableStateOf("")          // its file: a rescan may give it another index
     val expanded = mutableStateMapOf<String, Boolean>()
     val listState = LazyListState()
     val searchState = LazyListState()
@@ -253,19 +253,20 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
         } else if (tiles) {
             val columns = remember(favVersion) { KaiaStore.setting("libraryColumns", if (wide) "3" else "2").toIntOrNull()?.coerceIn(2, 4) ?: 3 }
             var openPack by view::openPack
-            if (openPack >= 0 && openPack < packs.size) {
+            val shownPack = packs.firstOrNull { it.file == openPack }
+            if (shownPack != null) {
                 Column(Modifier.fillMaxSize()) {
-                    KButton("All packs", { openPack = -1 }, compact = true)
+                    KButton("All packs", { openPack = "" }, compact = true)
                     Spacer(Modifier.height(6.dp))
                     LazyColumn(Modifier.fillMaxSize(), state = view.packState) {
-                        packRows(packs[openPack], expanded, contents, packs, forceOpen = true) { favVersion++ }
+                        packRows(shownPack, expanded, contents, packs, forceOpen = true) { favVersion++ }
                     }
                 }
             } else {
                 LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(), state = view.tileState,
                                  horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(packs, key = { it.file }) { p ->
-                        PackTile(p) { openPack = p.index; view.packState.requestScrollToItem(0) }
+                        PackTile(p) { openPack = p.file; view.packState.requestScrollToItem(0) }
                     }
                 }
             }

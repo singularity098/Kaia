@@ -41,6 +41,7 @@ namespace
     {
         Session()
         {
+            heldNotes.fill (-1);
             processor = std::make_unique<KaiaProcessor>();
             audio = std::make_unique<AudioHost> (*processor, midiOut);
             processor->addChangeListener (this);
@@ -66,6 +67,7 @@ namespace
         std::unique_ptr<AudioHost> audio;
         juce::SharedResourcePointer<LibraryService> library;
         juce::SharedResourcePointer<SharedSettings> settings;
+        std::array<int, kMaxPads> heldNotes;      // the note padDown() played on each pad, -1 = not held
         std::map<juce::String, std::shared_ptr<const Kit>> parsedPrograms;   // library program pads
         juce::CriticalSection parsedLock;
        #if ! KAIA_HOST_TEST
@@ -324,20 +326,23 @@ KAIA_JNI (void, poll) (JNIEnv* env, jclass, jintArray ints, jfloatArray floats)
 KAIA_JNI (void, padDown) (JNIEnv*, jclass, jint padIndex, jint velocity)
 {
     auto& kit = proc().getKit();
-    if (padIndex < 0 || padIndex >= (int) kit.pads.size())
+    if (padIndex < 0 || padIndex >= juce::jmin (kMaxPads, (int) kit.pads.size()))
         return;
     auto note = auditionNoteFor (kit.pads[(size_t) padIndex]);
+    auto& held = session->heldNotes[(size_t) padIndex];
+    if (held >= 0 && held != note)
+        proc().getEngine().auditionNoteOff (held);
+    held = note;
     if (note >= 0)
         proc().getEngine().auditionNoteOn (note, juce::jlimit (1, 127, (int) velocity));
 }
 
+// Releases the note padDown() started: the kit or the pad's note may have changed since
 KAIA_JNI (void, padUp) (JNIEnv*, jclass, jint padIndex)
 {
-    auto& kit = proc().getKit();
-    if (padIndex < 0 || padIndex >= (int) kit.pads.size())
+    if (padIndex < 0 || padIndex >= kMaxPads)
         return;
-    auto note = auditionNoteFor (kit.pads[(size_t) padIndex]);
-    if (note >= 0)
+    if (auto note = std::exchange (session->heldNotes[(size_t) padIndex], -1); note >= 0)
         proc().getEngine().auditionNoteOff (note);
 }
 
@@ -687,7 +692,7 @@ KAIA_JNI (jstring, writeLoopMidi) (JNIEnv* env, jclass, jint pattern)
 }
 
 //==============================================================================
-KAIA_JNI (void, midiIn) (JNIEnv* env, jclass, jbyteArray data, jint offset, jint count)
+KAIA_JNI (void, midiIn) (JNIEnv* env, jclass, jint stream, jbyteArray data, jint offset, jint count)
 {
     if (session == nullptr || count <= 0)
         return;
@@ -696,7 +701,7 @@ KAIA_JNI (void, midiIn) (JNIEnv* env, jclass, jbyteArray data, jint offset, jint
     {
         auto n = juce::jmin ((jint) sizeof (buffer), count);
         env->GetByteArrayRegion (data, offset, n, buffer);
-        session->audio->pushMidi (reinterpret_cast<const juce::uint8*> (buffer), n);
+        session->audio->pushMidi (stream, reinterpret_cast<const juce::uint8*> (buffer), n);
         offset += n;
         count -= n;
     }

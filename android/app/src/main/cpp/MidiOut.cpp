@@ -4,11 +4,15 @@
 namespace kaia
 {
 
-MidiOut::MidiOut() : juce::Thread ("Kaia MIDI out") {}
+MidiOut::MidiOut() : juce::Thread ("Kaia MIDI out")
+{
+    sem_init (&wake, 0, 0);
+}
 
 MidiOut::~MidiOut()
 {
     close();
+    sem_destroy (&wake);
 }
 
 bool MidiOut::open (JNIEnv* env, jobject javaDevice, int portNumber)
@@ -38,7 +42,7 @@ bool MidiOut::open (JNIEnv* env, jobject javaDevice, int portNumber)
 void MidiOut::close()
 {
     signalThreadShouldExit();
-    wake.signal();
+    sem_post (&wake);
     stopThread (2000);
 
     std::lock_guard<std::mutex> sl (portLock);
@@ -69,14 +73,22 @@ void MidiOut::push (const juce::MidiBuffer& buffer) noexcept
         any = true;
     }
     if (any)
-        wake.signal();
+        sem_post (&wake);
 }
 
 void MidiOut::run()
 {
     while (! threadShouldExit())
     {
-        wake.wait (100);
+        timespec until {};
+        clock_gettime (CLOCK_REALTIME, &until);
+        until.tv_nsec += 100'000'000;
+        if (until.tv_nsec >= 1'000'000'000)
+        {
+            until.tv_nsec -= 1'000'000'000;
+            ++until.tv_sec;
+        }
+        sem_timedwait (&wake, &until);
         std::lock_guard<std::mutex> sl (portLock);
         auto* p = port.load();
         while (fifo.getNumReady() > 0)
