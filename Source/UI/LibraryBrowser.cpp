@@ -182,6 +182,8 @@ private:
     bool cached = false;
     juce::String text, detail;
     int detailWidth = 0;
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (Item)     // a menu can outlive its row (the tree is rebuilt meanwhile)
 };
 
 //==============================================================================
@@ -223,8 +225,10 @@ public:
         m.addItem (2, "Put on pad " + target);
         m.addItem (3, "Add as layer to pad " + target);
         m.addItem (4, "Play in Keys mode");
-        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, safe = juce::WeakReference<Item> (this)] (int r)
         {
+            if (safe == nullptr)
+                return;
             auto& p = browser.processor;
             if (r == 4)
             {
@@ -295,8 +299,10 @@ public:
         m.addItem (1, "Play");
         m.addItem (2, "Copy to pad " + browser.targetPadName());
         m.addItem (3, "Play in Keys mode");
-        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, safe = juce::WeakReference<Item> (this)] (int r)
         {
+            if (safe == nullptr)
+                return;
             if (r == 1) audition();
             if (r == 2) activate();
             if (r == 3)
@@ -380,8 +386,10 @@ public:
             m.addItem (5, selected.size() > 1 ? "Delete " + juce::String (selected.size()) + " programs from the expansion..."
                                               : juce::String ("Delete from the expansion..."));
         }
-        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, safe = juce::WeakReference<Item> (this)] (int r)
         {
+            if (safe == nullptr)
+                return;
             if (r == 5)
             {
                 auto selected = browser.selectedProgramsOf (pack().file);
@@ -531,8 +539,10 @@ public:
             m.addSeparator();
             m.addItem (3, "Delete programs...");
         }
-        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, safe = juce::WeakReference<Item> (this)] (int r)
         {
+            if (safe == nullptr)
+                return;
             if (r == 1) browser.processor.openPack (pack().file);
             if (r == 2) pack().file.revealToUser();
             if (r == 3) browser.showDeletePrograms (packIndex, browser.selectedProgramsOf (pack().file));
@@ -563,8 +573,10 @@ public:
         m.addItem (1, "Load preset");
         m.addItem (2, "Delete preset");
         m.addItem (3, "Show in file manager");
-        m.showMenuAsync (juce::PopupMenu::Options(), [this, file = info.file, b = &browser] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [file = info.file, b = juce::Component::SafePointer<LibraryBrowser> (&browser)] (int r)
         {
+            if (b == nullptr)
+                return;
             if (r == 1) b->processor.loadPreset (file);
             if (r == 3) file.revealToUser();
             if (r == 2)
@@ -573,7 +585,7 @@ public:
                                                                             "Delete the preset \"" + file.getFileNameWithoutExtension() + "\"?\n"
                                                                             "Only the preset file is removed, never any samples.",
                                                                             "Delete", "Cancel");
-                juce::AlertWindow::showAsync (options, [file, safe = juce::Component::SafePointer<LibraryBrowser> (b)] (int result)
+                juce::AlertWindow::showAsync (options, [file, safe = b] (int result)
                 {
                     if (result == 1 && Presets::remove (file) && safe != nullptr)
                         safe->refresh();
@@ -857,7 +869,12 @@ private:
             juce::MessageManager::callAsync ([safe, ok, error]
             {
                 if (safe == nullptr)
+                {
+                    // The editor was closed meanwhile: others may still show the deleted programs
+                    if (auto service = juce::SharedResourcePointer<LibraryService>::getSharedObjectWithoutCreating(); ok && service)
+                        (*service)->rescan();
                     return;
+                }
                 if (ok)
                     safe->finished();
                 else

@@ -131,7 +131,7 @@ void WaveformView::paint (juce::Graphics& g)
     juce::Path wave;
     for (int i = 0; i < n; ++i)
     {
-        auto x = inner.getX() + inner.getWidth() * (float) i / (float) (n - 1);
+        auto x = inner.getX() + inner.getWidth() * (float) i / (float) juce::jmax (1, n - 1);
         auto v = ov[(size_t) i] * half;
         wave.addRectangle (x, mid - v, juce::jmax (1.0f, inner.getWidth() / (float) n), juce::jmax (1.0f, 2.0f * v));
     }
@@ -188,7 +188,7 @@ public:
 
         velLo.onValueChange = [this] { auto v = (int) velLo.getValue(); owner.editLayer (index, [v] (Layer& l) { l.velLow = v; l.velHigh = juce::jmax (l.velHigh, v); }); };
         velHi.onValueChange = [this] { auto v = (int) velHi.getValue(); owner.editLayer (index, [v] (Layer& l) { l.velHigh = v; l.velLow = juce::jmin (l.velLow, v); }); };
-        gain.onValueChange  = [this] { auto v = (float) gain.getValue(); owner.editLayer (index, [v] (Layer& l) { l.gainDb = v; }); };
+        gain.onValueChange  = [this] { auto v = gain.getValue() <= -59.95 ? -100.0f : (float) gain.getValue(); owner.editLayer (index, [v] (Layer& l) { l.gainDb = v; }); };
         tune.onValueChange  = [this] { auto v = (float) tune.getValue(); owner.editLayer (index, [v] (Layer& l) { l.tuneSemis = v; }); };
         pan.onValueChange   = [this] { auto v = (float) pan.getValue(); owner.editLayer (index, [v] (Layer& l) { l.pan = v; }); };
 
@@ -392,7 +392,7 @@ PadEditor::PadEditor (KaiaProcessor& p)
 
     addLayerButton.setTooltip ("Add samples as layers of this pad (or drop audio files on a pad)");
     addLayerButton.onClick = [this] { if (onLoadSampleRequest) onLoadSampleRequest (processor.selectedPad); };
-    clearButton.onClick = [this] { edit ([] (Pad& pad) { auto note = pad.note; pad = Pad(); pad.note = note; }); };
+    clearButton.onClick = [this] { edit ([] (Pad& pad) { clearPad (pad); }); };
     addAndMakeVisible (addLayerButton);
     addAndMakeVisible (clearButton);
 

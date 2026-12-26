@@ -87,6 +87,10 @@ private:
 
     KaiaProcessor& processor;
     KaiaLookAndFeel lookAndFeel;
+    // The theme this window was last styled with (several editors can be open)
+    int shownTheme = Colours::theme;
+    bool shownTint = Colours::tintPads;
+    ThemeSnapshot shownColours = ThemeSnapshot::current();
     Content content { *this };
     float zoom = 1.0f;
     bool sizeRestored = false;     // resized() remembers the size only once the saved one is applied

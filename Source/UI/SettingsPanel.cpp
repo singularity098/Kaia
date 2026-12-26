@@ -536,8 +536,11 @@ void SettingsPanel::typeZoneNotes (int zone)
     dialog->addTextEditor ("notes", current.joinIntoString (", "), "Notes");
     dialog->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, zone] (int result)
+    // The callback also runs after the editor was closed with the dialog open
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, safe = juce::Component::SafePointer<SettingsPanel> (this), zone] (int result)
     {
+        if (safe == nullptr)
+            return;
         auto text = dialog != nullptr ? dialog->getTextEditorContents ("notes") : juce::String();
         dialog.reset();
         if (result != 1)
@@ -564,8 +567,10 @@ void SettingsPanel::saveCustomMap()
     dialog->addTextEditor ("name", suggested, "Name");
     dialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int result)
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, safe = juce::Component::SafePointer<SettingsPanel> (this)] (int result)
     {
+        if (safe == nullptr)
+            return;
         auto name = dialog != nullptr ? dialog->getTextEditorContents ("name").trim() : juce::String();
         dialog.reset();
         if (result != 1 || name.isEmpty())

@@ -39,12 +39,14 @@ mkdir -p "$vst3" "$lv2" "$clap" "$bin" "$apps"
 rm -rf "$vst3/Kaia.vst3" "$lv2/Kaia.lv2"
 cp -r "$here/VST3/Kaia.vst3" "$vst3/"
 cp -r "$here/LV2/Kaia.lv2" "$lv2/"
+# Removed first, not overwritten: a host or a Kaia that is running keeps its old file
+rm -f "$clap/Kaia.clap"
 cp "$here/CLAP/Kaia.clap" "$clap/"
 # The standalone app is `kaia` on the command line: the release archive has it as
 # Standalone/kaia, a build directory (--from) as Standalone/Kaia. Older installs used Kaia.
 standalone="$here/Standalone/kaia"
 [ -f "$standalone" ] || standalone="$here/Standalone/Kaia"
-rm -f "$bin/Kaia"
+rm -f "$bin/Kaia" "$bin/kaia"
 cp "$standalone" "$bin/kaia"
 chmod +x "$bin/kaia"
 

@@ -1119,8 +1119,11 @@ void LoopEditor::saveBeatDialog()
     beatDialog->addTextEditor ("name", {}, "Name");
     beatDialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
     beatDialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    beatDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, dir] (int result)
+    // The callback also runs after the editor was closed with the dialog open
+    beatDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, safeThis = juce::Component::SafePointer<LoopEditor> (this), dir] (int result)
     {
+        if (safeThis == nullptr)
+            return;
         auto name = beatDialog != nullptr ? beatDialog->getTextEditorContents ("name").trim() : juce::String();
         beatDialog.reset();
         if (result != 1 || name.isEmpty())

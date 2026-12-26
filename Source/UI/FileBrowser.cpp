@@ -128,6 +128,8 @@ private:
     bool cached = false;
     juce::String text, detail;
     int detailWidth = 0;
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (Item)     // a menu can outlive its row (the tree is rebuilt meanwhile)
 };
 
 //==============================================================================
@@ -207,8 +209,10 @@ public:
             m.addItem (4, kind == FileKind::expansion ? "Open expansion" : "Load program");
         }
         m.addItem (5, "Show in file manager");
-        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, safe = juce::WeakReference<Item> (this)] (int r)
         {
+            if (safe == nullptr)
+                return;
             auto& p = browser.processor;
             if (r == 1) p.previewSample (ref());
             if (r == 2 || r == 4) activate();
@@ -258,8 +262,10 @@ public:
         m.addItem (1, isOpen() ? "Close" : "Open");
         m.addItem (2, "Load as kit (its programs or samples)");
         m.addItem (3, "Show in file manager");
-        m.showMenuAsync (juce::PopupMenu::Options(), [this] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, safe = juce::WeakReference<Item> (this)] (int r)
         {
+            if (safe == nullptr)
+                return;
             if (r == 1) setOpen (! isOpen());
             if (r == 2) browser.processor.openPack (file);
             if (r == 3) file.revealToUser();
@@ -527,7 +533,7 @@ void FileBrowser::updateHint()
         text = "Searching " + root.getFullPathName() + "...";
     else if (! words.isEmpty() && shownResults == 0)
         text = "Nothing matches \"" + filter.getText().trim() + "\".";
-    else if (resultsCapped || (! words.isEmpty() && listing->truncated))
+    else if (! words.isEmpty() && (resultsCapped || listing->truncated))
         text = "Showing the first " + juce::String (shownResults) + " matches. Type more to narrow it down.";
     else
         text = "Click a folder to open it, a sample to hear it, a program to load it. Double-click a sample (or drag it "

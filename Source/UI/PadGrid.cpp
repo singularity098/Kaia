@@ -632,10 +632,13 @@ void PadGrid::showSoundMenu()
             auto name = pad.name.isNotEmpty() && ! pad.isKeygroup() ? pad.name : pad.layers.front().name.trim();
             return name.isNotEmpty() ? name : pad.layers.front().sample.displayName();
         };
-        if (r == 1 && p.selectedPad >= 0 && p.selectedPad < (int) k.pads.size())
-            p.setInstrumentFromPad (k.pads[(size_t) p.selectedPad], padTitle (p.selectedPad));
-        else if (r >= 1000 && r < 1000 + (int) k.pads.size())
-            p.setInstrumentFromPad (k.pads[(size_t) (r - 1000)], padTitle (r - 1000));
+        if (r == 1 || r >= 1000)
+        {
+            // The kit may have changed while the menu was open
+            auto i = r == 1 ? p.selectedPad : r - 1000;
+            if (i >= 0 && i < (int) k.pads.size() && k.pads[(size_t) i].hasAnySample())
+                p.setInstrumentFromPad (k.pads[(size_t) i], padTitle (i));
+        }
         else if (r == 2 && safe->onChooseInstrumentProgram)
             safe->onChooseInstrumentProgram();
         else if (r == 3)

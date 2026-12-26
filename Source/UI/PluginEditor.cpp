@@ -178,8 +178,9 @@ void KaiaEditor::changeListenerCallback (juce::ChangeBroadcaster* source)
     // Settings changed (maybe by another instance): pick up a new theme or pad tint
     if (source == &settings())
     {
-        auto theme = savedTheme();
-        if (theme != Colours::theme || savedTintPads() != Colours::tintPads)
+        // Compared with what this window shows: the Colours are shared by every open editor, so the one
+        // the theme was changed in has already set them
+        if (savedTheme() != shownTheme || savedTintPads() != shownTint)
             themeChanged();
         if (zoomForSize (getWidth(), getHeight(), savedZoomWithWindow()) != zoom)
             resized();
@@ -190,10 +191,12 @@ void KaiaEditor::changeListenerCallback (juce::ChangeBroadcaster* source)
 
 void KaiaEditor::themeChanged()
 {
-    auto before = ThemeSnapshot::current();
     applyTheme (savedTheme(), savedTintPads());
     lookAndFeel.applyColours();
-    restyleComponents (*this, before);
+    restyleComponents (*this, shownColours);
+    shownTheme = Colours::theme;
+    shownTint = Colours::tintPads;
+    shownColours = ThemeSnapshot::current();
     kitLabel.getProperties().set (inkLabelProperty, Colours::gradient);
     loadWordmark();
     sendLookAndFeelChange();
@@ -642,8 +645,11 @@ void KaiaEditor::savePresetDialog()
     presetDialog->addTextEditor ("name", processor.getKit().name, "Name");
     presetDialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
     presetDialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    presetDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int result)
+    // The callback also runs after the editor was closed with the dialog open
+    presetDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, safeThis = juce::Component::SafePointer<KaiaEditor> (this)] (int result)
     {
+        if (safeThis == nullptr)
+            return;
         auto name = presetDialog != nullptr ? presetDialog->getTextEditorContents ("name").trim() : juce::String();
         presetDialog.reset();
         if (result != 1 || name.isEmpty())
@@ -715,8 +721,11 @@ void KaiaEditor::showOpenMenu()
     menu.addItem (4, "Save preset...");
     menu.addItem (3, "New empty kit");
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (openButton), [this, recents, presets] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (openButton),
+                        [this, safe = juce::Component::SafePointer<KaiaEditor> (this), recents, presets] (int result)
     {
+        if (safe == nullptr)
+            return;
         if (result == 1) chooseFiles (false);
         else if (result == 2) chooseFiles (true);
         else if (result == 3) processor.newEmptyKit();
@@ -786,9 +795,10 @@ void KaiaEditor::showRoutingMenu()
     menu.addItem (1, "All pads to Main");
     menu.addItem (2, "Pads 1-16 of each bank to Aux 1-16");
     menu.addItem (3, "Each loaded pad to its own Aux output");
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (routingButton), [this] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (routingButton),
+                        [this, safe = juce::Component::SafePointer<KaiaEditor> (this)] (int result)
     {
-        if (result > 0)
+        if (safe != nullptr && result > 0)
             processor.routeOutputs (result - 1);
     });
 }
@@ -841,8 +851,10 @@ void KaiaEditor::showPadMenu (int pad, juce::Point<int>)
     bool hasLearned = std::any_of (learned.begin(), learned.end(), [pad] (const auto& kv) { return kv.second == pad; });
     menu.addItem (7, "Forget learned notes", hasLearned);
 
-    menu.showMenuAsync (juce::PopupMenu::Options(), [this, pad] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options(), [this, safe = juce::Component::SafePointer<KaiaEditor> (this), pad] (int result)
     {
+        if (safe == nullptr)
+            return;
         if (result >= 100)
         {
             processor.clonePad (pad, result - 100);
@@ -870,7 +882,7 @@ void KaiaEditor::showPadMenu (int pad, juce::Point<int>)
             case 2: chooseSamplesForPad (pad, KaiaProcessor::AssignMode::Append, 0); break;
             case 3: processor.copyPad (pad); break;
             case 4: processor.pastePad (pad); break;
-            case 5: processor.editPad (pad, [] (Pad& p) { auto note = p.note; auto lo = p.noteLow, hi = p.noteHigh; p = Pad(); p.note = note; p.noteLow = lo; p.noteHigh = hi; }); break;
+            case 5: processor.editPad (pad, [] (Pad& p) { clearPad (p); }); break;
             default: break;
         }
     });
