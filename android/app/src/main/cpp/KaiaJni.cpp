@@ -1,7 +1,7 @@
 // JNI entry points of libkaia.so, called by io.github.singularity098.kaia.engine.Native (Kotlin).
 // Everything runs on Android's main thread, which is also JUCE's message thread, except where noted
 // (midiIn: MIDI threads; packArtwork / programPads / librarySearch: background threads, they only
-// read the immutable library index or files; xpnDeletePlan / xpnDeletePrograms: a background thread).
+// read the immutable library index or files; xpnDeletePlan / xpnDeletePrograms / xpnRenameProgram: a background thread).
 #include "AudioHost.h"
 #include "JsonBridge.h"
 #include "MidiOut.h"
@@ -905,10 +905,10 @@ KAIA_JNI (jboolean, toggleFavourite) (JNIEnv* env, jclass, jstring key)
 }
 
 //==============================================================================
-// Deleting programs from an .xpn (background thread: reads, then rewrites the archive)
+// Deleting and renaming programs of an .xpn (background thread: reads, then rewrites the archive)
 namespace
 {
-    std::atomic<float> xpnDeleteProgressValue { 0.0f };
+    std::atomic<float> xpnProgressValue { 0.0f };
 
     juce::StringArray stringList (const juce::String& json)
     {
@@ -939,14 +939,40 @@ KAIA_JNI (jstring, xpnDeletePlan) (JNIEnv* env, jclass, jstring file, jstring pr
 // "" when done, else the error. The caller rescans the library (on the main thread).
 KAIA_JNI (jstring, xpnDeletePrograms) (JNIEnv* env, jclass, jstring file, jstring programsJson, jboolean withOrphans)
 {
-    xpnDeleteProgressValue = 0.0f;
+    xpnProgressValue = 0.0f;
     auto plan = XpnEditor::makePlan (juce::File (str (env, file)), stringList (str (env, programsJson)));
     juce::String error;
-    XpnEditor::apply (plan, withOrphans, error, [] (float f) { xpnDeleteProgressValue = f; });
+    XpnEditor::apply (plan, withOrphans, error, [] (float f) { xpnProgressValue = f; });
     return env->NewStringUTF (error.toRawUTF8());
 }
 
-KAIA_JNI (jfloat, xpnDeleteProgress) (JNIEnv*, jclass)   { return xpnDeleteProgressValue.load(); }
+// {error, entry}: entry = the program's new path in the archive. Then programRenamed() and a rescan, on
+// the main thread.
+KAIA_JNI (jstring, xpnRenameProgram) (JNIEnv* env, jclass, jstring file, jstring program, jstring newName)
+{
+    xpnProgressValue = 0.0f;
+    juce::String entry, error;
+    XpnEditor::renameProgram (juce::File (str (env, file)), str (env, program), str (env, newName), entry, error,
+                              [] (float f) { xpnProgressValue = f; });
+    auto o = new juce::DynamicObject();
+    o->setProperty ("error", error);
+    o->setProperty ("entry", entry);
+    return jjson (env, juce::var (o));
+}
+
+// Why a program can't have this name ("" if it can)
+KAIA_JNI (jstring, programNameProblem) (JNIEnv* env, jclass, jstring name)
+{
+    return env->NewStringUTF (XpnEditor::nameProblem (str (env, name)).toRawUTF8());
+}
+
+// The open kit and the program list follow a renamed program (main thread)
+KAIA_JNI (void, programRenamed) (JNIEnv* env, jclass, jstring file, jstring oldEntry, jstring newEntry)
+{
+    proc().programRenamed (juce::File (str (env, file)), str (env, oldEntry), str (env, newEntry));
+}
+
+KAIA_JNI (jfloat, xpnProgress) (JNIEnv*, jclass)   { return xpnProgressValue.load(); }
 
 KAIA_JNI (jboolean, isAudioFile) (JNIEnv* env, jclass, jstring name)   { return isAudioFileName (str (env, name)); }
 KAIA_JNI (jboolean, isProgramFile) (JNIEnv* env, jclass, jstring name) { return isProgramFileName (str (env, name)); }

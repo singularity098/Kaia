@@ -7,6 +7,7 @@ import io.github.singularity098.kaia.engine.KitInfo
 import io.github.singularity098.kaia.engine.LoopInfo
 import io.github.singularity098.kaia.engine.Native
 import io.github.singularity098.kaia.engine.NativeTest
+import io.github.singularity098.kaia.ui.KeyboardPads
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -96,6 +97,28 @@ class EngineTest {
         assertTrue("released after the kit changed", peak(2048) < 1e-4f)
     }
 
+    /** A connected keyboard: Z is pad 1, Q pad 9 of the shown bank; a held key repeats without a new hit */
+    @Test fun keyboardPlaysThePads() {
+        fun key(action: Int, code: Int, meta: Int = 0) = android.view.KeyEvent(0L, 0L, action, code, 0, meta)
+        val down = android.view.KeyEvent.ACTION_DOWN
+        val up = android.view.KeyEvent.ACTION_UP
+        Native.startAudio()
+        KaiaStore.selectBank(0)
+        peak(512)
+        val before = intArrayOf(hits(0), hits(8))
+        assertTrue(KeyboardPads.down(key(down, android.view.KeyEvent.KEYCODE_Z)))
+        assertTrue(KeyboardPads.down(key(down, android.view.KeyEvent.KEYCODE_Z)))
+        assertTrue(KeyboardPads.down(key(down, android.view.KeyEvent.KEYCODE_Q)))
+        peak(512)
+        assertEquals("Z hits pad 1 once", before[0] + 1, hits(0))
+        assertEquals("Q hits pad 9", before[1] + 1, hits(8))
+        assertTrue(KeyboardPads.up(key(up, android.view.KeyEvent.KEYCODE_Z)))
+        KeyboardPads.releaseAll()
+        assertTrue("already let go", !KeyboardPads.up(key(up, android.view.KeyEvent.KEYCODE_Q)))
+        assertTrue("not a pad's key", !KeyboardPads.down(key(down, android.view.KeyEvent.KEYCODE_G)))
+        assertTrue("Ctrl+Z isn't a pad", !KeyboardPads.down(key(down, android.view.KeyEvent.KEYCODE_Z, android.view.KeyEvent.META_CTRL_ON)))
+    }
+
     @Test fun deleteProgramFromXpn() {
         val copy = java.io.File(TestSupport.demoPack().parentFile, "Delete Copy.xpn")
         TestSupport.demoPack().copyTo(copy, overwrite = true)
@@ -105,10 +128,26 @@ class EngineTest {
         assertEquals(1, plan.optInt("programs"))
         val error = Native.xpnDeletePrograms(copy.absolutePath, programs, true)
         assertEquals("", error)
-        assertEquals(1f, Native.xpnDeleteProgress(), 0.001f)
+        assertEquals(1f, Native.xpnProgress(), 0.001f)
         val names = java.util.zip.ZipFile(copy).use { z -> z.entries().toList().map { it.name } }
         assertTrue("program removed", "Kaia Demo Kit - Small.xpm" !in names)
         assertTrue("other program kept", "Kaia Demo Kit.xpm" in names)
+        copy.delete()
+    }
+
+    @Test fun renameProgramInXpn() {
+        val copy = java.io.File(TestSupport.demoPack().parentFile, "Rename Copy.xpn")
+        TestSupport.demoPack().copyTo(copy, overwrite = true)
+        assertTrue(Native.programNameProblem("a/b").isNotEmpty())
+        assertEquals("", Native.programNameProblem("My Kit"))
+        val result = Json.obj(Native.xpnRenameProgram(copy.absolutePath, "Kaia Demo Kit - Small.xpm", "My Kit"))
+        assertEquals("", result.optString("error"))
+        assertEquals("My Kit.xpm", result.optString("entry"))
+        assertEquals(1f, Native.xpnProgress(), 0.001f)
+        val names = java.util.zip.ZipFile(copy).use { z -> z.entries().toList().map { it.name } }
+        assertTrue("renamed", "My Kit.xpm" in names && "Kaia Demo Kit - Small.xpm" !in names)
+        val taken = Json.obj(Native.xpnRenameProgram(copy.absolutePath, "My Kit.xpm", "Kaia Demo Kit"))
+        assertTrue("a taken name is refused", taken.optString("error").isNotEmpty())
         copy.delete()
     }
 

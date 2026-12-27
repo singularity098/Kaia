@@ -131,6 +131,31 @@ namespace
         }
         return unresolved;
     }
+
+    // Projects and presets name samples by their path in the archive. Renaming a program moves its own
+    // sample folder (XpnEditor::renameProgram), so a path that is gone is looked up by its file name.
+    void findMovedEntries (Kit& kit)
+    {
+        std::map<juce::String, SampleIndex> indexes;
+        for (auto& pad : kit.pads)
+        {
+            for (auto& layer : pad.layers)
+            {
+                auto& ref = layer.sample;
+                if (! ref.isInArchive())
+                    continue;
+                auto zip = ZipReader::open (juce::File (ref.file));
+                if (! zip->isValid() || zip->indexOf (ref.entry) >= 0)
+                    continue;
+                auto it = indexes.find (ref.file);
+                if (it == indexes.end())
+                    it = indexes.emplace (ref.file, SampleIndex::forArchive (*zip)).first;
+                auto found = it->second.find ({}, ref.entry, ref.entry.upToLastOccurrenceOf ("/", false, false));
+                if (! found.isEmpty())
+                    ref = found;
+            }
+        }
+    }
 }
 
 //==============================================================================
@@ -610,6 +635,7 @@ LoadResult KitLoader::reloadKit (Kit kit, const std::function<bool (float)>& pro
         for (auto& l : p.layers)
             l.missing = ! l.hasSample();    // never found when the program was loaded: still missing
     r.kit = std::move (kit);
+    findMovedEntries (r.kit);
     if (! loadSamples (r.kit, r.samples, r.warnings, progress))
     {
         r.error = "Loading cancelled.";

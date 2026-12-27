@@ -13,7 +13,7 @@ namespace kaia
 // onto a pad. Programs and samples can be starred (favourites, with a filter), and programs that
 // come with a preview render ("[Previews]" in MPC expansions) get a play/stop button. The tile view shows the packs as cover art (2-4 columns); a tap loads the pack,
 // which is then open in the list. Ctrl/shift-click selects several programs. The only change made to
-// the library: deleting programs from an .xpn (after a warning; see XpnEditor).
+// the library: deleting programs from an .xpn (after a warning) and renaming them (see XpnEditor).
 class LibraryBrowser : public juce::Component,
                        private juce::ChangeListener,
                        private juce::Timer
@@ -37,7 +37,7 @@ public:
     void paint (juce::Graphics&) override;
     void visibilityChanged() override;
     void mouseUp (const juce::MouseEvent&) override;
-    bool keyPressed (const juce::KeyPress&) override;   // Delete: delete the selected programs of an .xpn
+    bool keyPressed (const juce::KeyPress&) override;   // Delete: delete the selected programs of an .xpn; F2: rename one
 
 private:
     class Item;
@@ -51,6 +51,7 @@ private:
     class PresetItem;
     class TileView;
     class DeletePanel;
+    class RenamePanel;
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
@@ -72,6 +73,7 @@ private:
     juce::String targetPadName() const;
     // Delete programs from an .xpn (pack menu, or the programs selected in the list)
     void showDeletePrograms (int packIndex, const juce::StringArray& preselected);
+    void showRenameProgram (int packIndex, int programIndex);
     juce::StringArray selectedProgramsOf (const juce::File& pack) const;
 
     KaiaProcessor& processor;
@@ -93,6 +95,7 @@ private:
     std::unique_ptr<KineticScroller> scroller;
     std::unique_ptr<TileView> tiles;
     std::unique_ptr<DeletePanel> deletePanel;
+    std::unique_ptr<RenamePanel> renamePanel;
     bool tileMode = false;
     int tileColumns = 3;
     juce::File packToReveal;               // picked in the tile view: open it in the list

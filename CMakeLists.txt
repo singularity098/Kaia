@@ -78,6 +78,7 @@ set(KAIA_CORE_SOURCES
     Source/Formats/PgmParser.cpp
     Source/Formats/KitLoader.cpp
     Source/Formats/Library.cpp
+    Source/Formats/ProgramName.cpp
     Source/Formats/XpnEditor.cpp
     Source/Engine/SincTable.cpp
     Source/Engine/KitRuntime.cpp
@@ -174,7 +175,7 @@ juce_add_plugin(Kaia
     NEEDS_MIDI_INPUT            TRUE
     NEEDS_MIDI_OUTPUT           TRUE
     IS_MIDI_EFFECT              FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD     FALSE
     VST3_CATEGORIES             Instrument Sampler Drum
     LV2URI                      "https://github.com/singularity098/kaia"

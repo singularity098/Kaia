@@ -383,6 +383,7 @@ public:
             if (! isSelected() || selected.isEmpty())
                 selected = juce::StringArray (pack().programs[programIndex]);
             m.addSeparator();
+            m.addItem (6, "Rename in the expansion...");
             m.addItem (5, selected.size() > 1 ? "Delete " + juce::String (selected.size()) + " programs from the expansion..."
                                               : juce::String ("Delete from the expansion..."));
         }
@@ -396,6 +397,11 @@ public:
                 if (! isSelected() || selected.isEmpty())
                     selected = juce::StringArray (pack().programs[programIndex]);
                 browser.showDeletePrograms (packIndex, selected);
+                return;
+            }
+            if (r == 6)
+            {
+                browser.showRenameProgram (packIndex, programIndex);
                 return;
             }
             if (r == 4)
@@ -926,6 +932,167 @@ private:
     juce::ListBox list;
     juce::ToggleButton orphansToggle;
     juce::TextButton allButton { "All" }, noneButton { "None" }, cancelButton { "Cancel" }, okButton { "Delete..." };
+};
+
+//==============================================================================
+// Renaming a program of an expansion: a name to type, then the archive is rewritten on a background thread
+class LibraryBrowser::RenamePanel : public juce::Component
+{
+public:
+    RenamePanel (LibraryBrowser& b, const LibraryPack& p, const juce::String& programEntry)
+        : browser (b), packFile (p.file), entry (programEntry), oldName (LibraryPack::displayName (programEntry))
+    {
+        title.setFont (uiFont (17.0f, true));
+        title.setColour (juce::Label::textColourId, Colours::text);
+        title.setText ("Rename \"" + oldName + "\"", juce::dontSendNotification);
+        message.setFont (uiFont (13.5f));
+        message.setJustificationType (juce::Justification::topLeft);
+        for (auto* l : { &title, &message })
+            addAndMakeVisible (l);
+
+        name.setFont (uiFont (16.0f));
+        name.setJustification (juce::Justification::centredLeft);
+        name.setIndents (8, 0);
+        name.setText (oldName, false);
+        name.onTextChange = [this] { update(); };
+        name.onReturnKey = [this] { if (okButton.isEnabled()) run(); };
+        name.onEscapeKey = [this] { if (! working) close(); };
+        addAndMakeVisible (name);
+
+        cancelButton.onClick = [this] { close(); };
+        okButton.onClick = [this] { run(); };
+        addAndMakeVisible (cancelButton);
+        addAndMakeVisible (okButton);
+        update();
+    }
+
+    void startTyping()
+    {
+        name.grabKeyboardFocus();
+        name.selectAll();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (Colours::background.withAlpha (0.75f));
+        paintPanel (g, box.toFloat());
+        if (working)
+        {
+            auto bar = name.getBounds().withSizeKeepingCentre (name.getWidth(), 10).toFloat();
+            g.setColour (Colours::panelRaised);
+            g.fillRoundedRectangle (bar, 4.0f);
+            g.setColour (Colours::accent);
+            g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, progress)), 4.0f);
+        }
+    }
+
+    void resized() override
+    {
+        box = getLocalBounds().withSizeKeepingCentre (juce::jmin (getWidth() - 24, 520), juce::jmin (getHeight() - 24, 230));
+        auto r = box.reduced (20);
+        title.setBounds (r.removeFromTop (28));
+        r.removeFromTop (8);
+        name.setBounds (r.removeFromTop (32));
+        r.removeFromTop (10);
+        auto buttons = r.removeFromBottom (30);
+        okButton.setBounds (buttons.removeFromRight (110));
+        buttons.removeFromRight (8);
+        cancelButton.setBounds (buttons.removeFromRight (90));
+        r.removeFromBottom (8);
+        message.setBounds (r);
+    }
+
+private:
+    void showMessage (const juce::String& text, bool isError)
+    {
+        message.setColour (juce::Label::textColourId, isError ? Colours::error : Colours::textDim);
+        message.setText (text, juce::dontSendNotification);
+    }
+
+    void update()
+    {
+        auto typed = name.getText().trim();
+        auto problem = XpnEditor::nameProblem (typed);
+        okButton.setEnabled (problem.isEmpty() && typed != oldName);
+        if (problem.isNotEmpty() && typed.isNotEmpty())
+            showMessage (problem, true);
+        else
+            showMessage ("Changes the program inside " + packFile.getFileName() + ". Its preview and star stay with it; the sounds don't change.", false);
+    }
+
+    void run()
+    {
+        working = true;
+        progress = 0.0f;
+        name.setVisible (false);
+        okButton.setEnabled (false);
+        cancelButton.setEnabled (false);
+        showMessage ("Rewriting " + packFile.getFileName() + ". Please wait: the expansion isn't changed until the new file is complete.", false);
+        repaint();
+
+        juce::Thread::launch ([file = packFile, program = entry, newName = name.getText(), safe = juce::Component::SafePointer<RenamePanel> (this)]
+        {
+            juce::String newEntry, error;
+            auto lastShown = std::make_shared<std::atomic<int>> (-1);
+            bool ok = XpnEditor::renameProgram (file, program, newName, newEntry, error, [safe, lastShown] (float f)
+            {
+                auto percent = (int) (f * 100.0f);
+                if (lastShown->exchange (percent) != percent)
+                    juce::MessageManager::callAsync ([safe, f] { if (safe != nullptr) { safe->progress = f; safe->repaint(); } });
+            });
+            juce::MessageManager::callAsync ([safe, ok, newEntry, error]
+            {
+                if (safe == nullptr)
+                {
+                    // The editor was closed meanwhile: others may still show the old name
+                    if (auto service = juce::SharedResourcePointer<LibraryService>::getSharedObjectWithoutCreating(); ok && service)
+                        (*service)->rescan();
+                    return;
+                }
+                safe->finished (ok, newEntry, error);
+            });
+        });
+    }
+
+    void finished (bool ok, const juce::String& newEntry, const juce::String& error)
+    {
+        if (ok)
+        {
+            browser.processor.programRenamed (packFile, entry, newEntry);
+            browser.library->rescan();
+            close();
+            return;
+        }
+        // Another name may work
+        working = false;
+        name.setVisible (true);
+        cancelButton.setEnabled (true);
+        update();
+        showMessage (error, true);
+        repaint();
+        startTyping();
+    }
+
+    void close()
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<LibraryBrowser> (&browser)]
+        {
+            if (safe != nullptr)
+                safe->renamePanel = nullptr;
+        });
+        setVisible (false);
+    }
+
+    LibraryBrowser& browser;
+    juce::File packFile;
+    juce::String entry, oldName;
+    bool working = false;
+    float progress = 0.0f;
+
+    juce::Rectangle<int> box;
+    juce::Label title, message;
+    juce::TextEditor name;
+    juce::TextButton cancelButton { "Cancel" }, okButton { "Rename" };
 };
 
 //==============================================================================
@@ -1643,11 +1810,24 @@ void LibraryBrowser::resized()
     scroller->syncScrollBar();
     if (deletePanel != nullptr)
         deletePanel->setBounds (getLocalBounds());
+    if (renamePanel != nullptr)
+        renamePanel->setBounds (getLocalBounds());
 }
 
 bool LibraryBrowser::keyPressed (const juce::KeyPress& key)
 {
-    if ((key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) && ! tileMode && deletePanel == nullptr)
+    if (tileMode || deletePanel != nullptr || renamePanel != nullptr)
+        return false;
+    if (key == juce::KeyPress::F2Key)
+    {
+        auto* item = dynamic_cast<ProgramItem*> (tree.getSelectedItem (0));
+        if (item != nullptr && item->pack().isArchive && ! item->pack().isProtected)
+        {
+            showRenameProgram (item->packNumber(), item->programNumber());
+            return true;
+        }
+    }
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         if (auto* item = dynamic_cast<ProgramItem*> (tree.getSelectedItem (0)))
         {
@@ -1684,6 +1864,21 @@ void LibraryBrowser::showDeletePrograms (int packIndex, const juce::StringArray&
     deletePanel = std::make_unique<DeletePanel> (*this, pack, preselected);
     addAndMakeVisible (*deletePanel);
     deletePanel->setBounds (getLocalBounds());
+}
+
+void LibraryBrowser::showRenameProgram (int packIndex, int programIndex)
+{
+    if (index == nullptr || packIndex < 0 || packIndex >= (int) index->packs.size())
+        return;
+    auto& pack = index->packs[(size_t) packIndex];
+    if (! pack.isArchive || pack.isProtected || programIndex < 0 || programIndex >= pack.programs.size())
+        return;
+    processor.stopPreview();
+    previewKey.clear();
+    renamePanel = std::make_unique<RenamePanel> (*this, pack, pack.programs[programIndex]);
+    addAndMakeVisible (*renamePanel);
+    renamePanel->setBounds (getLocalBounds());
+    renamePanel->startTyping();
 }
 
 void LibraryBrowser::setTileMode (bool shouldShowTiles, bool save)

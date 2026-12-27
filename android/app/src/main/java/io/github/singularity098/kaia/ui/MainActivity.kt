@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -61,6 +62,15 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         KaiaStore.saveSession()
         if (KaiaStore.setting("playInBackground", "0") != "1") Native.stopAudio()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent) = (hasStorage && KeyboardPads.down(event)) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent) = KeyboardPads.up(event) || super.onKeyUp(keyCode, event)
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) KeyboardPads.releaseAll()
     }
 
     override fun onStop() {

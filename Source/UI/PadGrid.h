@@ -32,12 +32,30 @@ public:
     // bank row turns into the instrument's sound, key, scale, octave and volume
     void showSoundMenu();
 
+    // The computer keyboard plays the shown bank (owner's request, 2026-12-27; the same keys as in Chippy):
+    // Z X C V = pads 1-4, A S D F = 5-8, Q W E R = 9-12, 1 2 3 4 = 13-16, laid out as the pads are. In Keys
+    // mode they play the pads' notes. `keyDown` returns whether the key is one of them (repeats included).
+    bool keyDown (const juce::KeyPress& key);
+    void releaseLiftedKeys();              // lets go of the pads whose keys are up by now
+    void releaseAllKeys();
+
     void resized() override;
     void paint (juce::Graphics&) override;
 
 private:
     class PadButton;
     class PowerButton;
+
+    // A key held down and what it plays: a drum note, or in Keys mode a note of the instrument
+    struct HeldKey
+    {
+        int keyCode = 0;                   // as the key arrived, to ask whether it's still down
+        int note = -1;
+        bool instrument = false;
+    };
+    static int slotForKey (const juce::KeyPress& key);
+    int auditionNoteFor (int padIndex) const;
+    void release (HeldKey& key);
 
     void timerCallback() override;
     int numBanks() const;
@@ -58,6 +76,7 @@ private:
     std::array<juce::uint32, kMaxPads> lastHits {};
     int dropHighlight = -1;
     int shownLearnPad = -1;
+    std::map<int, HeldKey> heldKeys;       // by pad position (0-15)
 };
 
 }

@@ -28,6 +28,13 @@ public:
     // editor's window and tells the editor nothing): take the window's size
     void parentSizeChanged() override;
 
+    // The computer keyboard plays the pads (PadGrid::keyDown) while this window has the focus and nothing
+    // in it (a text field, a list) uses the key itself. Other keys are left to the host.
+    bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool isKeyDown) override;
+    void focusOfChildComponentChanged (FocusChangeType) override;
+    void parentHierarchyChanged() override;
+
     // Re-reads the theme, tint and highlight colour from the settings and restyles the whole window
     void themeChanged();
 

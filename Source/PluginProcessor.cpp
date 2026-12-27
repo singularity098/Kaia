@@ -905,6 +905,32 @@ void KaiaProcessor::stepProgram (int delta)
     }
 }
 
+void KaiaProcessor::programRenamed (const juce::File& xpn, const juce::String& oldEntry, const juce::String& newEntry)
+{
+    ProgramLocation renamed { xpn, newEntry };
+    if (kit.sourcePath == ProgramLocation { xpn, oldEntry }.toString())
+    {
+        kit.sourcePath = renamed.toString();
+        kit.name = renamed.displayName();
+        stateDirty = true;
+    }
+    if (packFile == xpn)
+    {
+        PackInfo info;
+        juce::String error;
+        auto list = KitLoader::listPrograms (xpn, &info, error);
+        if (! list.empty())
+        {
+            programs = std::move (list);
+            currentProgramIndex = -1;
+            for (int i = 0; i < (int) programs.size(); ++i)
+                if (programs[(size_t) i].location.toString() == kit.sourcePath)
+                    currentProgramIndex = i;
+        }
+    }
+    sendChangeMessage();
+}
+
 void KaiaProcessor::loadProgram (const ProgramLocation& location)
 {
     auto generation = ++loadGeneration;

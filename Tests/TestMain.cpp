@@ -18,6 +18,7 @@
 #include "Model/UserFiles.h"
 #include "Formats/Library.h"
 #include "Formats/XpnEditor.h"
+#include "Formats/ProgramName.h"
 #include <atomic>
 #include <set>
 #include <chrono>
@@ -798,6 +799,119 @@ static void testXpnDelete()
     plan = XpnEditor::makePlan (xpnFile, { "Kits/Nope.xpm" });
     CHECK (plan.error.isNotEmpty(), "a program that isn't there is refused");
     xpnFile.deleteFile();
+}
+
+//==============================================================================
+static void testXpnRename()
+{
+    SECTION ("Renaming programs in an XPN");
+    auto xpnFile = workDir.getChildFile ("Rename Test.xpn");
+    auto pack = xpnFile.getFullPathName();
+    auto jsonKit = makeXpmJson ("Json Kit");
+    {
+        juce::ZipFile::Builder builder;
+        auto add = [&] (const juce::String& path, const juce::MemoryBlock& mb, int compression = 9)
+        {
+            builder.addEntry (new juce::MemoryInputStream (mb, true), compression, path, juce::Time::getCurrentTime());
+        };
+        auto addText = [&] (const juce::String& path, const juce::String& text)
+        {
+            add (path, juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()));
+        };
+        addText ("Kits/Kit One.xpm", makeXpmXml ("Kit One", { XPad { 1, { { "RKick" } } } }, { { 1, 36 } }));
+        addText ("Kits/Kit Two.xpm", makeXpmXml ("Kit Two", { XPad { 1, { { "RSnare" } } } }, { { 1, 38 } }));
+        add ("Json Kit.xpm", jsonKit);
+        add ("Json Kit_[ProgramData]/JKick.WAV", makeWav ({ 150, 0.3f, 0.5 }));
+        add ("Json Kit_[ProgramData]/JSnare.WAV", makeWav ({ 350, 0.3f, 0.5 }), 0);
+        add ("[Previews]/Kit One.xpm.wav", makeWav ({ 200, 0.3f, 0.5 }));
+        add ("[Samples]/RKick.wav", makeWav ({ 120, 0.3f, 0.5 }));
+        add ("[Samples]/RSnare.wav", makeWav ({ 330, 0.3f, 0.5 }), 0);
+        add ("__MACOSX/Kits/._Kit One.xpm", juce::MemoryBlock (16, true));
+        addText ("Broken.xpm", "<MPCVObject><Program type=\"Drum\"><Instruments><Instrument number=");
+        xpnFile.deleteFile();
+        juce::FileOutputStream out (xpnFile);
+        builder.writeToStream (out, nullptr);
+    }
+
+    auto contents = [&]
+    {
+        std::map<juce::String, juce::MemoryBlock> c;
+        ZipReader zip (xpnFile);
+        for (int i = 0; i < (int) zip.getEntries().size(); ++i)
+        {
+            juce::String err;
+            CHECK (zip.readEntry (i, c[zip.getEntries()[(size_t) i].name], err), "every entry reads: " << err);
+        }
+        return c;
+    };
+    auto before = contents();
+    auto favs = Favourites::load();
+    favs.insert ("program\t" + pack + "\tKits/Kit One.xpm");
+    Favourites::save (favs);
+
+    // XML program: entry, inner name, preview, macOS companion and favourite; characters that need escaping
+    juce::String entry, error;
+    float lastProgress = 0.0f;
+    auto umlaut = juce::String (juce::CharPointer_UTF8 ("K\xc3\xbc" "che & Bad 1.5"));
+    CHECK (XpnEditor::renameProgram (xpnFile, "Kits/Kit One.xpm", " " + umlaut + " ", entry, error, [&] (float p) { lastProgress = p; }), "rename: " << error);
+    CHECK (entry == "Kits/" + umlaut + ".xpm", "the new entry: " << entry);
+    CHECK (std::abs (lastProgress - 1.0f) < 0.001f, "progress ends at 1 (" << lastProgress << ")");
+    auto after = contents();
+    CHECK (after.size() == before.size(), "as many entries as before");
+    CHECK (after.count (entry) == 1 && after.count ("[Previews]/" + umlaut + ".xpm.wav") == 1
+           && after.count ("__MACOSX/Kits/._" + umlaut + ".xpm") == 1 && after.count ("Kits/Kit One.xpm") == 0, "program, preview and companion renamed");
+    int same = 0;
+    for (auto& [name, data] : before)
+        same += after.count (name) > 0 && after[name] == data ? 1 : 0;
+    CHECK (same == (int) before.size() - 3, "everything else is as it was");
+    CHECK (after["[Previews]/" + umlaut + ".xpm.wav"] == before["[Previews]/Kit One.xpm.wav"], "the preview's audio is unchanged");
+    auto r = KitLoader::loadProgram ({ xpnFile, entry });
+    CHECK (r.ok && r.kit.name == umlaut && r.kit.countSamples() == 1 && r.kit.countMissing() == 0, "loads with its new name: " << r.kit.name << r.error);
+    favs = Favourites::load();
+    CHECK (favs.count ("program\t" + pack + "\t" + entry) == 1 && favs.count ("program\t" + pack + "\tKits/Kit One.xpm") == 0, "the favourite follows");
+    CHECK (! xpnFile.getSiblingFile (xpnFile.getFileName() + ".kaia-tmp").exists(), "no temp file left");
+    juce::ZipFile other (xpnFile);
+    std::unique_ptr<juce::InputStream> stream (other.createStreamForEntry (other.getIndexOfFileName (entry)));
+    CHECK (stream != nullptr && stream->readEntireStreamAsString().contains ("&amp; Bad 1.5</ProgramName>"), "another zip reader reads it too");
+
+    // JSON program: the sample folder goes along, and a kit saved with the old paths still finds its samples
+    auto saved = KitLoader::loadProgram ({ xpnFile, "Json Kit.xpm" });
+    CHECK (saved.ok && saved.kit.countMissing() == 0, "JSON kit loads");
+    CHECK (XpnEditor::renameProgram (xpnFile, "Json Kit.xpm", "Say 5", entry, error), "rename JSON: " << error);
+    r = KitLoader::loadProgram ({ xpnFile, "Say 5.xpm" });
+    CHECK (r.ok && r.kit.name == "Say 5" && r.kit.countSamples() == 2 && r.kit.countMissing() == 0, "JSON kit has its new name: " << r.kit.name << r.error);
+    CHECK (contents().count ("Say 5_[ProgramData]/JKick.WAV") == 1 && contents().count ("Json Kit_[ProgramData]/JKick.WAV") == 0, "sample folder renamed");
+    auto reloaded = KitLoader::reloadKit (saved.kit);
+    CHECK (reloaded.ok && reloaded.kit.countSamples() == 2 && reloaded.kit.countMissing() == 0, "a saved kit finds the moved samples");
+
+    // Only the letter case, a program that can't be read, and what is refused
+    CHECK (XpnEditor::renameProgram (xpnFile, "Kits/Kit Two.xpm", "KIT two", entry, error) && entry == "Kits/KIT two.xpm", "change of case: " << error);
+    CHECK (XpnEditor::renameProgram (xpnFile, "Broken.xpm", "Still Broken", entry, error), "an unreadable program is renamed: " << error);
+    CHECK (contents()["Still Broken.xpm"] == before["Broken.xpm"], "...with its contents untouched");
+    auto size = xpnFile.getSize();
+    CHECK (! XpnEditor::renameProgram (xpnFile, "Kits/KIT two.xpm", umlaut.toUpperCase(), entry, error) && error.contains ("already"), "a taken name is refused");
+    for (auto* bad : { "", "  ", "a/b", "a\\b", "a:b", ".hidden", "dot." })
+        CHECK (! XpnEditor::renameProgram (xpnFile, "Kits/KIT two.xpm", bad, entry, error) && error.isNotEmpty(), "refused: \"" << bad << "\"");
+    CHECK (! XpnEditor::renameProgram (xpnFile, "Kits/Nope.xpm", "Yes", entry, error), "a program that isn't there is refused");
+    CHECK (xpnFile.getSize() == size, "a refused rename changes nothing");
+    xpnFile.deleteFile();
+
+    // The names inside PGM programs: 16 characters, only that field changes
+    for (int type : { 4, 0 })
+    {
+        juce::MemoryBlock pgm (8192, true);
+        auto* d = static_cast<char*> (pgm.getData());
+        d[0] = 7;
+        d[1] = (char) type;
+        d[2] = (char) (type == 4 ? 1 : 0);
+        auto at = (size_t) (type == 4 ? 4 + 17 + 2 : 2 + 128 * 17 + 128 * 4);
+        std::memcpy (d + at, "OLD NAME        ", 16);
+        juce::MemoryBlock out;
+        CHECK (withProgramName (pgm, true, "OLD NAME", "A rather long new name", false, out), "PGM renamed");
+        CHECK (std::memcmp (static_cast<char*> (out.getData()) + at, "A rather long ne", 16) == 0, "PGM name in place");
+        std::memcpy (static_cast<char*> (out.getData()) + at, "OLD NAME        ", 16);
+        CHECK (out == pgm, "nothing else in the PGM changed");
+    }
 }
 
 //==============================================================================
@@ -3277,6 +3391,7 @@ int main (int argc, char** argv)
         { "xpmjson",      testXpmJson },
         { "xpn",          testXpn },
         { "xpndelete",    testXpnDelete },
+        { "xpnrename",    testXpnRename },
         { "pgm1000",      testPgm1000 },
         { "pgm2000",      testPgm2000 },
         { "pgm3000",      testPgm3000 },

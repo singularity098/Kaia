@@ -72,7 +72,7 @@ Every push also builds `Kaia-<version>-android-universal.apk` (Android 10 or new
 32-bit ARM and x86_64): download it from the same *Build* run's *Artifacts*, unzip it and install the
 APK (allow your browser or file manager to install apps). On first start Kaia asks for access to all
 files, so it can read your expansions and samples where they are; it never writes there (except
-when you delete programs from an expansion, see *Library*).
+when you delete or rename programs in an expansion, see *Library*).
 
 <p><img src="docs/android-tablet.png" alt="Kaia on a tablet" width="640"> <img src="docs/android-phone.png" alt="Kaia on a phone" width="300"></p>
 
@@ -163,6 +163,11 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
 * **Open** a program (.xpm/.pgm), an expansion (.xpn), a folder, or audio files — or drag any of
   them onto the window. Recent files are under *Open → Recent* (on Android, *Recent…* in Programs,
   for what you opened from the Files tab; the list is shared with the desktop's).
+* **Play from the computer keyboard**: the block of keys at the left plays the shown bank, laid out
+  as the pads are (as in Chippy): `Z X C V` = pads 1–4, `A S D F` = 5–8, `Q W E R` = 9–12,
+  `1 2 3 4` = 13–16. Several at once work, held keys hold the pad, and in Keys mode they play the
+  notes on the pads. In a DAW, click Kaia's window first so it has the keyboard (while you type in a
+  text field, the keys type). On Android the same keys work on a connected keyboard.
 * **Programs** lists every program in the open expansion or folder; click one or use the arrow
   keys to switch kits. `<` and `>` step through them.
 * **Pads**: click to play (higher on the pad = harder hit). Right-click to load samples, add
@@ -277,6 +282,11 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
   disk or a crash leaves the original as it was; it needs that much free space next to it. There is
   no undo: keep a copy of the `.xpn` if you may want the programs back. Copy-protected expansions
   and program folders can't be changed.
+  **Renaming a program in an expansion** (`.xpn`): right-click it → *Rename in the expansion…*, or
+  select it and press F2 (Android: the program's **⋮** menu). The program gets the new name in the
+  archive and inside its own file, so an MPC shows it too; its preview render, its star and its own
+  sample folder (`<name>_[ProgramData]`, MPC 3) follow. The sounds and settings aren't touched. The
+  expansion is rewritten the same safe way as when deleting.
 * **Files** (header): a plain file explorer that starts in a folder of your choice (*Folder…* or
   *Settings → Library → Files tab*; until you choose one it starts in the first library folder). It shows
   folders, samples, programs and expansions as they are on disk; nothing is scanned or added to the
@@ -373,8 +383,8 @@ notes, hi-hat choke, theme and pad tint, window zoom, sample loops, library view
 library programs and samples), `midi/` (Loop patterns dragged out as MIDI files), `beats/*.mid`
 (the Loop tab's *My beats*) and `library-index.xml`. Kaia 1.0 kept its settings in `~/Kaia/`;
 they are moved automatically. Kaia never writes anywhere else, and in particular never into your
-sample library or expansion files, with two exceptions you ask for yourself: deleting programs from
-an expansion (*Library*, after a warning), and a beats folder you choose on Android (*Settings →
+sample library or expansion files, with two exceptions you ask for yourself: deleting or renaming
+programs in an expansion (*Library*), and a beats folder you choose on Android (*Settings →
 Loop beats*): beats are saved and deleted there.
 
 ## Latency

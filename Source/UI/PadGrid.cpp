@@ -26,7 +26,10 @@ class PadGrid::PadButton : public juce::Component,
                            public juce::DragAndDropTarget
 {
 public:
-    PadButton (PadGrid& g, int slot) : grid (g), slotInBank (slot) {}
+    PadButton (PadGrid& g, int slot) : grid (g), slotInBank (slot)
+    {
+        setWantsKeyboardFocus (true);     // a click takes the keyboard from a text field, so its keys play the pads
+    }
 
     int padIndex = 0;
     float flash = 0.0f;
@@ -292,15 +295,9 @@ public:
             return;
         }
 
-        auto& kit = grid.processor.getKit();
-        if (padIndex >= (int) kit.pads.size())
-            return;
-        auto& pad = kit.pads[(size_t) padIndex];
-        auditionNote = pad.isKeygroup() ? juce::jlimit (pad.noteLow, pad.noteHigh, 60) : pad.note;
-        if (auditionNote < 0)
-            return;
-
-        grid.processor.getEngine().auditionNoteOn (auditionNote, velocityAt (e.y));
+        auditionNote = grid.auditionNoteFor (padIndex);
+        if (auditionNote >= 0)
+            grid.processor.getEngine().auditionNoteOn (auditionNote, velocityAt (e.y));
     }
 
     // Velocity from where the pad is hit: top = hardest
@@ -488,7 +485,86 @@ PadGrid::PadGrid (KaiaProcessor& p) : processor (p)
     startTimerHz (30);
 }
 
-PadGrid::~PadGrid() { stopTimer(); }
+PadGrid::~PadGrid()
+{
+    stopTimer();
+    releaseAllKeys();
+}
+
+//==============================================================================
+int PadGrid::auditionNoteFor (int padIndex) const
+{
+    auto& kit = processor.getKit();
+    if (padIndex < 0 || padIndex >= (int) kit.pads.size())
+        return -1;
+    auto& pad = kit.pads[(size_t) padIndex];
+    return pad.isKeygroup() ? juce::jlimit (pad.noteLow, pad.noteHigh, 60) : pad.note;
+}
+
+int PadGrid::slotForKey (const juce::KeyPress& key)
+{
+    auto mods = key.getModifiers();
+    if (mods.isCtrlDown() || mods.isAltDown() || mods.isCommandDown() || key.getKeyCode() > 127)
+        return -1;
+    static const juce::String keys ("ZXCVASDFQWER1234");      // pad 1 first
+    return keys.indexOfChar (juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) key.getKeyCode()));
+}
+
+bool PadGrid::keyDown (const juce::KeyPress& key)
+{
+    auto slot = slotForKey (key);
+    if (slot < 0)
+        return false;
+    if (heldKeys.count (slot) > 0)
+        return true;            // the key repeating
+
+    constexpr int velocity = 110;
+    HeldKey held;
+    held.keyCode = key.getKeyCode();
+    held.instrument = processor.isKeysMode();
+    held.note = held.instrument ? processor.getKeys().noteForSlot (slot)
+                                : auditionNoteFor (processor.selectedBank * kPadsPerBank + slot);
+    if (held.note >= 0)
+    {
+        if (held.instrument)
+            processor.playKey (held.note, velocity);
+        else
+            processor.getEngine().auditionNoteOn (held.note, velocity);
+    }
+    heldKeys[slot] = held;
+    return true;
+}
+
+void PadGrid::release (HeldKey& key)
+{
+    if (key.note < 0)
+        return;
+    if (key.instrument)
+        processor.releaseKey (key.note);
+    else
+        processor.getEngine().auditionNoteOff (key.note);
+}
+
+void PadGrid::releaseLiftedKeys()
+{
+    for (auto it = heldKeys.begin(); it != heldKeys.end();)
+    {
+        if (juce::KeyPress::isKeyCurrentlyDown (it->second.keyCode))
+            ++it;
+        else
+        {
+            release (it->second);
+            it = heldKeys.erase (it);
+        }
+    }
+}
+
+void PadGrid::releaseAllKeys()
+{
+    for (auto& [slot, key] : heldKeys)
+        release (key);
+    heldKeys.clear();
+}
 
 int PadGrid::numBanks() const
 {
@@ -748,6 +824,9 @@ void PadGrid::paint (juce::Graphics&) {}
 void PadGrid::timerCallback()
 {
     auto& engine = processor.getEngine();
+
+    // A key's release can go elsewhere (a text field, another window)
+    releaseLiftedKeys();
 
     // MIDI Learn: the learning pad pulses
     auto learn = processor.getMidiLearnPad();

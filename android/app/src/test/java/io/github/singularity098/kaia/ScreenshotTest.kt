@@ -2,12 +2,16 @@ package io.github.singularity098.kaia
 
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.singularity098.kaia.engine.KaiaStore
+import io.github.singularity098.kaia.engine.Native
 import io.github.singularity098.kaia.engine.NativeTest
 import io.github.singularity098.kaia.ui.AboutDialog
 import io.github.singularity098.kaia.ui.KaiaRoot
@@ -72,6 +76,23 @@ class PhoneScreenshots : ScreenshotBase("phone") {
     @Test fun themes() {
         show(theme = 5, tint = true)
         shot("pads-synthwave")
+    }
+
+    /** The program menu's Rename in expansion… (only opened: nothing is renamed) */
+    @Test fun renameProgram() {
+        Native.setLibraryRoot(TestSupport.demoPack().parent!!)
+        check(NativeTest.pumpUntil { KaiaStore.libraryStatus().let { !it.scanning && it.packs > 0 } }) { "library not scanned" }
+        KaiaStore.refreshAll()
+        show()
+        tap("Library")
+        compose.onAllNodesWithText("Kaia Demo Kit", useUnmergedTree = true).onLast().performClick()   // the header shows it too
+        settle()
+        // The library's own menu, the pack's, then its first program's
+        compose.onAllNodesWithContentDescription("More", useUnmergedTree = true)[2].performClick()
+        settle()
+        tap("Rename in expansion…")
+        settle()
+        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/phone-rename.png")
     }
 
     // On its own: the Settings screen never goes idle here, so it can't be scrolled and tapped.

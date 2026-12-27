@@ -1,5 +1,6 @@
 #include "XpnEditor.h"
 #include "Library.h"
+#include "ProgramName.h"
 #include "../Model/UserFiles.h"
 #include <map>
 #include <set>
@@ -16,6 +17,12 @@ namespace
 
     juce::uint16 rd16 (const juce::uint8* p) { return (juce::uint16) (p[0] | (p[1] << 8)); }
     juce::uint32 rd32 (const juce::uint8* p) { return (juce::uint32) p[0] | ((juce::uint32) p[1] << 8) | ((juce::uint32) p[2] << 16) | ((juce::uint32) p[3] << 24); }
+
+    void wr16 (juce::uint8* p, juce::uint32 v)
+    {
+        p[0] = (juce::uint8) v;
+        p[1] = (juce::uint8) (v >> 8);
+    }
 
     void wr32 (juce::uint8* p, juce::uint32 v)
     {
@@ -43,14 +50,134 @@ namespace
         return name.toLowerCase();
     }
 
-    // Points the central directory record at its entry's new local header (never further on
-    // than before: entries keep their order and only ones before it are removed)
+    juce::uint32 crc32 (const juce::MemoryBlock& data)
+    {
+        juce::uint32 crc = 0xFFFFFFFF;
+        for (auto c : data)
+        {
+            crc ^= (juce::uint8) c;
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xEDB88320u : 0u);
+        }
+        return ~crc;
+    }
+
+    // An entry's new content, deflated for the archive
+    struct NewData
+    {
+        explicit NewData (const juce::MemoryBlock& content)
+            : size ((juce::uint32) content.getSize()), crc (crc32 (content))
+        {
+            juce::MemoryOutputStream result (deflated, false);
+            {
+                juce::GZIPCompressorOutputStream z (result, 9, juce::GZIPCompressorOutputStream::windowBitsRaw);
+                z.write (content.getData(), content.getSize());
+            }
+            result.flush();
+        }
+
+        juce::MemoryBlock deflated;
+        juce::uint32 size, crc;
+    };
+
+    // What changes in a rewritten archive
+    struct Changes
+    {
+        std::set<juce::String> remove;                        // entries left out
+        std::map<juce::String, juce::String> rename;          // old path -> new path
+        std::map<juce::String, juce::MemoryBlock> content;    // new contents, by the entry's old path
+    };
+
+    constexpr int kFlagDataDescriptor = 1 << 3, kFlagUtf8 = 1 << 11;
+
+    // Flags, sizes and so on for an entry with new content, at `h` = the version-needed field, which
+    // local and central headers lay out alike from there on
+    void writeNewData (juce::uint8* h, const NewData& data)
+    {
+        wr16 (h, 20);
+        wr16 (h + 2, rd16 (h + 2) & ~(juce::uint32) kFlagDataDescriptor);
+        wr16 (h + 4, 8);
+        wr32 (h + 10, data.crc);
+        wr32 (h + 14, (juce::uint32) data.deflated.getSize());
+        wr32 (h + 18, data.size);
+    }
+
+    void writeName (juce::uint8* h, const juce::String& name)
+    {
+        wr16 (h + 22, (juce::uint32) name.getNumBytesAsUTF8());
+        if (name.getNumBytesAsUTF8() != (size_t) name.length())
+            wr16 (h + 2, rd16 (h + 2) | (juce::uint32) kFlagUtf8);
+    }
+
+    // A central directory record made anew: another name or content, or an offset that no longer fits the
+    // record's 32 bits
+    juce::MemoryBlock rebuildRecord (const juce::MemoryBlock& record, const ZipReader::Entry& entry, juce::uint64 newOffset,
+                                     const juce::String* newName, const NewData* data)
+    {
+        auto* old = static_cast<const juce::uint8*> (record.getData());
+        size_t nameLen = rd16 (old + 28), extraLen = rd16 (old + 30), commentLen = rd16 (old + 32);
+
+        juce::uint8 h[46];
+        std::memcpy (h, old, 46);
+        if (newName != nullptr)
+            writeName (h + 6, *newName);
+        if (data != nullptr)
+            writeNewData (h + 6, *data);
+
+        auto uncompressed = data != nullptr ? (juce::uint64) data->size : entry.uncompressedSize;
+        auto compressed = data != nullptr ? (juce::uint64) data->deflated.getSize() : entry.compressedSize;
+        juce::MemoryOutputStream zip64, extra;
+        auto put = [&zip64] (juce::uint8* field, juce::uint64 value)
+        {
+            auto fits = value < 0xFFFFFFFF;
+            wr32 (field, fits ? (juce::uint32) value : 0xFFFFFFFF);
+            if (! fits)
+                zip64.writeInt64 ((juce::int64) value);
+        };
+        put (h + 24, uncompressed);
+        put (h + 20, compressed);
+        put (h + 42, newOffset);
+        wr16 (h + 34, 0);                                     // disk number: always this file
+        if (zip64.getDataSize() > 0)
+        {
+            wr16 (h + 6, juce::jmax ((juce::uint32) 45, (juce::uint32) rd16 (h + 6)));
+            extra.writeShort (0x0001);
+            extra.writeShort ((short) zip64.getDataSize());
+            extra << zip64;
+        }
+        // The other extra fields stay, except the old name's Unicode copy
+        for (size_t at = 0; at + 4 <= extraLen;)
+        {
+            auto* field = old + 46 + nameLen + at;
+            auto id = rd16 (field);
+            size_t length = 4 + (size_t) rd16 (field + 2);
+            if (at + length > extraLen)
+                break;
+            if (id != 0x0001 && ! (id == 0x7075 && newName != nullptr))
+                extra.write (field, length);
+            at += length;
+        }
+        wr16 (h + 30, (juce::uint32) extra.getDataSize());
+
+        juce::MemoryBlock result (h, 46);
+        if (newName != nullptr)
+            result.append (newName->toRawUTF8(), newName->getNumBytesAsUTF8());
+        else
+            result.append (old + 46, nameLen);
+        result.append (extra.getData(), extra.getDataSize());
+        result.append (old + 46 + nameLen + extraLen, commentLen);
+        return result;
+    }
+
+    // Points the central directory record at its entry's new local header. False when the record has no
+    // room for it (rebuildRecord then).
     bool patchLocalOffset (juce::MemoryBlock& record, juce::uint64 newOffset)
     {
         auto* h = static_cast<juce::uint8*> (record.getData());
         if (rd32 (h + 42) != 0xFFFFFFFF)
         {
-            jassert (newOffset < 0xFFFFFFFF);
+            if (newOffset >= 0xFFFFFFFF)
+                return false;
             wr32 (h + 42, (juce::uint32) newOffset);
             return true;
         }
@@ -97,8 +224,10 @@ namespace
         return true;
     }
 
-    // The rewritten archive must list exactly the kept entries, each with its local header in place
-    bool verify (const juce::File& file, const juce::StringArray& expectedNames)
+    // The rewritten archive must list exactly the expected entries, each with its local header in place,
+    // and new contents (by the entry's new name) must read back
+    bool verify (const juce::File& file, const juce::StringArray& expectedNames,
+                 const std::map<juce::String, juce::MemoryBlock>& expectedContent)
     {
         ZipReader check (file);
         if (! check.isValid() || (int) check.getEntries().size() != expectedNames.size())
@@ -115,8 +244,18 @@ namespace
             if (! in.setPosition ((juce::int64) e.localHeaderOffset) || in.read (lh, 30) != 30 || rd32 (lh) != kSigLocal)
                 return false;
         }
+        for (auto& [name, content] : expectedContent)
+        {
+            juce::MemoryBlock data;
+            juce::String error;
+            if (! check.readEntry (check.indexOf (name, false), data, error) || data != content)
+                return false;
+        }
         return true;
     }
+
+    bool rewriteArchive (const juce::File& file, const Changes& changes, juce::String& error,
+                         const std::function<void (float)>& progress);
 }
 
 //==============================================================================
@@ -288,6 +427,162 @@ bool XpnEditor::apply (const Plan& plan, bool withOrphans, juce::String& error, 
 bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& names, juce::String& error,
                                const std::function<void (float)>& progress)
 {
+    Changes changes;
+    changes.remove.insert (names.begin(), names.end());
+    return rewriteArchive (file, changes, error, progress);
+}
+
+//==============================================================================
+juce::String XpnEditor::nameProblem (const juce::String& name)
+{
+    if (name.trim().isEmpty())
+        return "Type a name.";
+    if (name.containsAnyOf ("/\\:*?\"<>|"))
+        return "A name can't contain / \\ : * ? \" < > |";
+    for (auto p = name.getCharPointer(); ! p.isEmpty();)
+        if (p.getAndAdvance() < 32)
+            return "A name can't contain control characters.";
+    if (name.trim().startsWithChar ('.') || name.trim().endsWithChar ('.'))
+        return "A name can't start or end with a dot.";
+    if (name.trim().getNumBytesAsUTF8() > 200)
+        return "That name is too long.";
+    return {};
+}
+
+bool XpnEditor::renameProgram (const juce::File& xpn, const juce::String& programEntry, const juce::String& typedName,
+                               juce::String& newEntry, juce::String& error, const std::function<void (float)>& progress)
+{
+    auto name = typedName.trim();
+    error = nameProblem (name);
+    if (error.isNotEmpty())
+        return false;
+
+    ZipReader zip (xpn);
+    if (! zip.isValid())
+    {
+        error = zip.getError();
+        return false;
+    }
+    if (zip.hasEncryptedEntries())
+    {
+        error = xpn.getFileName() + " is copy-protected: Kaia doesn't change it.";
+        return false;
+    }
+    auto index = zip.indexOf (programEntry, false);
+    if (index < 0 || ! isProgramFileName (programEntry))
+    {
+        error = programEntry + " is no longer in " + xpn.getFileName() + ". Rescan the library and try again.";
+        return false;
+    }
+
+    auto oldName = LibraryPack::displayName (programEntry);
+    auto folder = LibraryPack::folderOf (programEntry);
+    auto prefix = folder.isEmpty() ? juce::String() : folder + "/";
+    auto extension = programEntry.substring (prefix.length() + oldName.length());
+    newEntry = prefix + name + extension;
+    if (newEntry == programEntry)
+        return true;
+
+    // Another program with this file name (whatever its case: Windows and macOS don't tell them apart)
+    std::set<juce::String> all;
+    bool sameNameElsewhere = false, sameStemHere = false;
+    for (auto& e : zip.getEntries())
+    {
+        all.insert (e.name);
+        if (e.name == programEntry)
+            continue;
+        if (e.name.equalsIgnoreCase (newEntry))
+        {
+            error = "The expansion already has a program called \"" + LibraryPack::displayName (e.name) + "\""
+                    + (folder.isEmpty() ? juce::String() : " in " + folder) + ".";
+            return false;
+        }
+        if (! e.isDirectory() && ! isJunk (e.name) && isProgramFileName (e.name) && programName (e.name) == programName (programEntry))
+        {
+            sameNameElsewhere = true;
+            sameStemHere = sameStemHere || LibraryPack::folderOf (e.name) == folder;
+        }
+    }
+
+    Changes changes;
+    changes.rename[programEntry] = newEntry;
+
+    // Its preview render ("[Previews]/Kit.xpm.wav"), found by name: unless another program shares it
+    if (! sameNameElsewhere)
+        for (auto& e : zip.getEntries())
+            if (! e.isDirectory() && ! isJunk (e.name) && isAudioFileName (e.name)
+                && LibraryPack::folderOf (e.name).containsIgnoreCase ("previews") && programName (e.name) == programName (programEntry))
+            {
+                auto previewPrefix = LibraryPack::folderOf (e.name) + "/";
+                auto renamed = previewPrefix + name + e.name.substring (previewPrefix.length() + oldName.length());
+                if (all.count (renamed) == 0)
+                    changes.rename[e.name] = renamed;
+            }
+
+    // Its samples, when it has a folder of its own next to it as MPC 3 saves them: found by name too
+    auto dataFolder = prefix + oldName + "_[ProgramData]/", newDataFolder = prefix + name + "_[ProgramData]/";
+    bool movesData = false;
+    if (! sameStemHere)
+        for (auto& e : zip.getEntries())
+            if (e.name.startsWith (dataFolder))
+            {
+                changes.rename[e.name] = newDataFolder + e.name.substring (dataFolder.length());
+                movesData = true;
+            }
+    if (movesData)
+        for (auto& e : all)
+            if (changes.rename.count (e) == 0 && e.startsWithIgnoreCase (newDataFolder))
+            {
+                error = "The expansion already has a folder called \"" + name + "_[ProgramData]\".";
+                return false;
+            }
+
+    // macOS "._<name>" companions follow their files
+    for (auto& [from, to] : std::map<juce::String, juce::String> (changes.rename))
+    {
+        auto companion = [] (const juce::String& path)
+        {
+            auto base = path.fromLastOccurrenceOf ("/", false, false);
+            return path.dropLastCharacters (base.length()) + "._" + base;
+        };
+        for (auto* root : { "", "__MACOSX/" })
+            if (all.count (root + companion (from)) > 0 && all.count (root + companion (to)) == 0)
+                changes.rename[root + companion (from)] = root + companion (to);
+    }
+
+    // The name inside the program: Kaia and the MPC show it once it's loaded. A program Kaia can't read
+    // is only renamed.
+    juce::MemoryBlock program, renamedProgram;
+    juce::String readError;
+    if (zip.readEntry (index, program, readError)
+        && withProgramName (program, extension.equalsIgnoreCase (".pgm"), oldName, name, movesData, renamedProgram))
+        changes.content[programEntry] = renamedProgram;
+
+    if (! rewriteArchive (xpn, changes, error, progress))
+        return false;
+
+    // Favourites follow
+    auto favourites = Favourites::load();
+    auto pack = xpn.getFullPathName();
+    bool changed = false;
+    for (auto& [from, to] : changes.rename)
+        for (auto* kind : { "program", "sample" })
+            if (favourites.erase (juce::String (kind) + "\t" + pack + "\t" + from) > 0)
+            {
+                favourites.insert (juce::String (kind) + "\t" + pack + "\t" + to);
+                changed = true;
+            }
+    if (changed)
+        Favourites::save (favourites);
+    return true;
+}
+
+//==============================================================================
+namespace
+{
+bool rewriteArchive (const juce::File& file, const Changes& changes, juce::String& error,
+                     const std::function<void (float)>& progress)
+{
     // Through a symbolic link: rewrite the expansion it points to and leave the link alone
     auto xpn = file;
     for (int i = 0; i < 16 && xpn.isSymbolicLink(); ++i)
@@ -301,12 +596,27 @@ bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& 
     }
 
     auto& entries = zip.getEntries();
-    std::set<juce::String> removing (names.begin(), names.end());
     std::vector<size_t> kept;
+    std::map<size_t, juce::String> newNames;
+    std::map<size_t, NewData> newData;
+    std::map<juce::String, juce::MemoryBlock> newContent;     // by new name, to check the result
     for (size_t i = 0; i < entries.size(); ++i)
-        if (removing.count (entries[i].name) == 0)
-            kept.push_back (i);
-    if (kept.size() == entries.size())
+    {
+        auto& name = entries[i].name;
+        if (changes.remove.count (name) > 0)
+            continue;
+        kept.push_back (i);
+        auto renamed = changes.rename.find (name);
+        if (renamed != changes.rename.end())
+            newNames.emplace (i, renamed->second);
+        auto content = changes.content.find (name);
+        if (content != changes.content.end())
+        {
+            newData.emplace (i, NewData (content->second));
+            newContent[renamed != changes.rename.end() ? renamed->second : name] = content->second;
+        }
+    }
+    if (kept.size() == entries.size() && newNames.empty() && newData.empty())
         return true;
     if (kept.empty())
     {
@@ -347,7 +657,7 @@ bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& 
     if (dir.getBytesFreeOnVolume() < toCopy + (juce::int64) (1 << 20))
     {
         error = "Not enough free disk space: rewriting " + xpn.getFileName() + " needs "
-                + describeSize ((juce::uint64) toCopy) + " next to it.";
+                + XpnEditor::describeSize ((juce::uint64) toCopy) + " next to it.";
         return false;
     }
 
@@ -382,8 +692,43 @@ bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& 
             if (keptSet.count (i) == 0)
                 continue;
             newOffset[i] = (juce::uint64) out.getPosition();
-            auto start = (juce::int64) entries[i].localHeaderOffset;
-            if (! copyBytes (in, out, start, (juce::int64) regionEnd[i] - start, buffer, kBufferSize, advanced))
+            auto start = (juce::int64) entries[i].localHeaderOffset, end = (juce::int64) regionEnd[i];
+            auto renamed = newNames.find (i);
+            auto data = newData.find (i);
+            if (renamed != newNames.end() || data != newData.end())
+            {
+                // A new local header; the rest is copied, or replaced by the new content
+                juce::uint8 h[30];
+                ok = end - start >= 30 && in.setPosition (start) && in.read (h, 30) == 30 && rd32 (h) == kSigLocal;
+                if (! ok)
+                    break;
+                auto nameLen = (juce::int64) rd16 (h + 26);
+                auto name = renamed != newNames.end() ? renamed->second : entries[i].name;
+                writeName (h + 4, name);
+                if (data != newData.end())
+                {
+                    writeNewData (h + 4, data->second);
+                    wr16 (h + 28, 0);
+                }
+                out.write (h, 30);
+                out.write (name.toRawUTF8(), name.getNumBytesAsUTF8());
+                if (data != newData.end())
+                {
+                    ok = out.write (data->second.deflated.getData(), data->second.deflated.getSize());
+                    if (! ok)
+                        break;
+                    advanced (end - start);
+                    continue;
+                }
+                start += 30 + nameLen;
+                advanced (30 + nameLen);
+                if (start > end)
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            if (! copyBytes (in, out, start, end - start, buffer, kBufferSize, advanced))
             {
                 ok = false;
                 break;
@@ -396,10 +741,15 @@ bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& 
             auto& e = entries[kept[k]];
             juce::MemoryBlock record ((size_t) e.centralLength);
             ok = in.setPosition ((juce::int64) e.centralOffset)
-                 && in.read (record.getData(), e.centralLength) == e.centralLength
-                 && patchLocalOffset (record, newOffset[kept[k]])
-                 && out.write (record.getData(), record.getSize());
-            keptNames.add (e.name);
+                 && in.read (record.getData(), e.centralLength) == e.centralLength;
+            auto renamed = newNames.find (kept[k]);
+            auto data = newData.find (kept[k]);
+            auto offset = newOffset[kept[k]];
+            auto isRenamed = renamed != newNames.end(), hasData = data != newData.end();
+            if (ok && (isRenamed || hasData || ! patchLocalOffset (record, offset)))
+                record = rebuildRecord (record, e, offset, isRenamed ? &renamed->second : nullptr, hasData ? &data->second : nullptr);
+            ok = ok && out.write (record.getData(), record.getSize());
+            keptNames.add (isRenamed ? renamed->second : e.name);
         }
 
         if (ok)
@@ -443,7 +793,7 @@ bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& 
 
     if (! ok)
         error = "Could not write the new " + xpn.getFileName() + " (is the disk full?). The expansion wasn't changed.";
-    else if (! verify (temp, keptNames))
+    else if (! verify (temp, keptNames, newContent))
     {
         ok = false;
         error = "The rewritten " + xpn.getFileName() + " didn't check out, so it wasn't used. The expansion wasn't changed.";
@@ -457,6 +807,7 @@ bool XpnEditor::removeEntries (const juce::File& file, const juce::StringArray& 
     if (! ok)
         temp.deleteFile();
     return ok;
+}
 }
 
 }

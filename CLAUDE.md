@@ -28,7 +28,8 @@ The owner built this to replace Kontakt Player for drum libraries because Kontak
   One exception, the owner's request: on Android the user may pick the beats folder (setting
   `beatsFolder`, for syncing beats with Syncthing); beats are saved to and deleted from it.
   Second exception (owner's request, 2026-12-19): deleting programs from an `.xpn` in the Library
-  (see "Deleting programs from an expansion" under Known gaps / ideas), only after a warning.
+  (see "Deleting programs from an expansion" under Known gaps / ideas), only after a warning, and
+  renaming them (2026-12-27).
   Nothing else writes into the library.
 * Don't commit build output (`build*/` is ignored), generated `.xpn` packs, or third-party MPC
   files used for testing (they belong to other projects; keep them outside the repo).
@@ -85,7 +86,9 @@ Source/
     Library                 scan of the library folders into packs (xpn / program folder / sample
                             folder), XML cache, LibraryService (shared, background scan thread)
     XpnEditor               deleting programs from an .xpn: makePlan (orphaned samples, previews),
-                            apply / removeEntries (rewrites the zip next to itself, then swaps it in)
+                            apply / removeEntries (rewrites the zip next to itself, then swaps it in);
+                            renaming one: renameProgram, nameProblem
+    ProgramName             replaces the name inside an XPM/PGM in place, without re-writing the program
   Engine/
     SampleData.h            immutable decoded audio (float, zero-padded both ends), SampleMap
     KitRuntime              immutable render snapshot of a Kit (built on the message thread)
@@ -123,7 +126,7 @@ Tests/
                             folder, files-filter.png with KAIA_SNAPSHOT_FILTER=<text>; KAIA_SNAPSHOT_LIBRARY2=<dir> adds a second library folder;
                             KAIA_SNAPSHOT_DISABLED_PADS=<indices> switches pad positions off,
                             KAIA_SNAPSHOT_PAD_SWITCH=1 adds pads-switch.png (on/off mode);
-                            KAIA_SNAPSHOT_DELETE=1 adds library-delete(-confirm).png;
+                            KAIA_SNAPSHOT_DELETE=1 adds library-delete(-confirm).png, library-rename.png;
                             keys.png: Keys mode over the playing loop;
                             KAIA_SNAPSHOT_THEMES=1 adds the editor in every theme, plain and with the pad
                             tint: theme-NN-<name>[-tint].png)
@@ -300,6 +303,15 @@ braces on their own line).
   `getKeyVoiceCount` / `getKeyHitCount` per note; `PadGrid.kt`: `KeysBar` replaces the bank row, `KeyCell`,
   `TouchTracker` plays `keys.notes` (each finger keeps the note it started, so octave changes don't hang
   notes), `KeysMenuHost` (sound, volume, ring out, MIDI channel).
+* Computer keyboard (owner's request, 2026-12-27; the keys as in Chippy, by character): ZXCV / ASDF /
+  QWER / 1234 play pads 1-16 of the shown bank, in Keys mode the pads' notes. `KaiaEditor::keyPressed`
+  (only gets keys that no focused text field or list used) -> `PadGrid::keyDown`, velocity 110, through the
+  same audition FIFO as clicks; it doesn't select the pad (like MIDI). `heldKeys` keeps the note each key
+  started; released by `keyStateChanged`, the grid's timer (releases that went elsewhere) or losing
+  the focus. Other keys return false, so hosts keep their shortcuts. Only the standalone grabs the
+  keyboard by itself; `EDITOR_WANTS_KEYBOARD_FOCUS` is on (macOS ignores keys without it). Android:
+  `ui/KeyboardPads.kt` from `MainActivity.onKeyDown/onKeyUp` (by key code). Check with real key events:
+  `KAIA_SNAPSHOT_KEYS=<seconds>` in `KaiaUiSnapshot` prints pad hits while something injects keys (XTest).
 * Clone pad (desktop: pad menu *Clone pad from* > bank > pad; Android: the bank bar's ⋮ pad menu > *Clone
   another pad…*): `KaiaProcessor::clonePad (target, source)` copies the source pad of the same kit with
   `copyPadKeepingNotes` (Kit.h, also used by Copy/Paste): layers and every setting, the target keeps
@@ -612,10 +624,20 @@ no ID depends on it), manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bund
   the tree is multi-select, Ctrl/Shift-click only selects, `mouseUp` skips loading), the pack menu, or
   Delete/Backspace. Android: the ⋮ menus of programs and xpn packs open `DeleteProgramsDialog`
   (`DeleteJob` lives in `LibraryView` and runs on `LibraryView.scope`, so it finishes and rescans even if
-  the tab changes); JNI `xpnDeletePlan` / `xpnDeletePrograms` (background thread) / `xpnDeleteProgress`;
+  the tab changes); JNI `xpnDeletePlan` / `xpnDeletePrograms` (background thread) / `xpnProgress`;
   library items carry `path` (the entry). `KaiaUiSnapshot` with `KAIA_SNAPSHOT_DELETE=1` writes
-  library-delete.png and library-delete-confirm.png (cancelled, nothing changes). Program folders
-  (non-xpn packs) can't be changed this way.
+  library-delete.png, library-delete-confirm.png and library-rename.png (cancelled, nothing changes).
+  Program folders (non-xpn packs) can't be changed this way.
+* Renaming a program in an expansion (owner's request, 2026-12-27): `XpnEditor::renameProgram` renames the
+  entry, its preview (unless another program has the same name), its `<name>_[ProgramData]/` folder, macOS
+  companions and favourites, and `withProgramName` changes the name inside the program by replacing
+  that text only (`<ProgramName>`, the JSON's `name`, the 16 characters of an MPC2000XL/3000 `.pgm`); the
+  result must parse to the same program or the contents stay as they were. Both this and deleting go
+  through `rewriteArchive` (`Changes`: remove, rename, content); changed entries get new headers
+  (`rebuildRecord`, Zip64 as needed). `KaiaProcessor::programRenamed` updates the open kit and program list;
+  `KitLoader::reloadKit` finds samples whose archive path is gone by file name (`findMovedEntries`), so
+  projects and presets survive a moved sample folder. Desktop: `LibraryBrowser::RenamePanel` (program menu, F2);
+  Android: `RenameJob` / `RenameProgramDialog`, JNI `xpnRenameProgram`, `programNameProblem`, `programRenamed`.
 * Library favourites: star buttons on program and sample rows; keys are
   `program|sample <TAB> pack file <TAB> path in pack`, one per line in `favourites.txt` (re-read
   before every change, so instances don't overwrite each other). The star filter shows them as

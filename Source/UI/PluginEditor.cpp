@@ -18,6 +18,7 @@ KaiaEditor::KaiaEditor (KaiaProcessor& p)
       loopEditor (p)
 {
     setLookAndFeel (&lookAndFeel);
+    setWantsKeyboardFocus (true);
     addAndMakeVisible (content);
    #if JUCE_LINUX
     addMouseListener (&cursorRefresher, true);
@@ -332,6 +333,36 @@ void KaiaEditor::parentSizeChanged()
     if (area.getWidth() > 0 && area.getHeight() > 0
         && (area.getWidth() != getWidth() || area.getHeight() != getHeight()))
         setBoundsConstrained (getBounds().withSize (area.getWidth(), area.getHeight()));
+}
+
+bool KaiaEditor::keyPressed (const juce::KeyPress& key)
+{
+    return padGrid.keyDown (key);
+}
+
+bool KaiaEditor::keyStateChanged (bool isKeyDown)
+{
+    if (! isKeyDown)
+        padGrid.releaseLiftedKeys();
+    return false;
+}
+
+void KaiaEditor::focusOfChildComponentChanged (FocusChangeType)
+{
+    if (! hasKeyboardFocus (true))
+        padGrid.releaseAllKeys();
+}
+
+void KaiaEditor::parentHierarchyChanged()
+{
+    // The app plays from the keyboard right away; in a host the window has to be clicked first, so
+    // opening Kaia doesn't take the keyboard from the host
+    if (processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<KaiaEditor> (this)]
+        {
+            if (safe != nullptr && safe->isShowing() && ! safe->hasKeyboardFocus (true))
+                safe->grabKeyboardFocus();
+        });
 }
 
 void KaiaEditor::paint (juce::Graphics& g)

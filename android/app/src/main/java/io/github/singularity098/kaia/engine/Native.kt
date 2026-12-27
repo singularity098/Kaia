@@ -152,8 +152,14 @@ object Native {
     @JvmStatic external fun xpnDeletePlan(file: String, programsJson: String): String
     /** Deletes them (and their orphaned samples): "" or the error. Background thread; rescan afterwards. */
     @JvmStatic external fun xpnDeletePrograms(file: String, programsJson: String, withOrphans: Boolean): String
-    /** 0..1 while xpnDeletePrograms rewrites the archive. Any thread. */
-    @JvmStatic external fun xpnDeleteProgress(): Float
+    /** Renames a program (its archive entry path) of an .xpn: {error, entry}. Background thread; then programRenamed and a rescan. */
+    @JvmStatic external fun xpnRenameProgram(file: String, program: String, newName: String): String
+    /** Why a program can't have this name, or "" */
+    @JvmStatic external fun programNameProblem(name: String): String
+    /** The open kit and the program list follow a renamed program. */
+    @JvmStatic external fun programRenamed(file: String, oldEntry: String, newEntry: String)
+    /** 0..1 while xpnDeletePrograms or xpnRenameProgram rewrites the archive. Any thread. */
+    @JvmStatic external fun xpnProgress(): Float
     @JvmStatic external fun isAudioFile(name: String): Boolean
     @JvmStatic external fun isProgramFile(name: String): Boolean
 }

@@ -71,6 +71,8 @@ public:
     void loadProgram (const ProgramLocation& location);
     void loadProgramAt (int index);                           // index into getPrograms()
     void stepProgram (int delta);
+    // A program of an .xpn was renamed (XpnEditor): the open kit and the program list follow
+    void programRenamed (const juce::File& xpn, const juce::String& oldEntry, const juce::String& newEntry);
     void loadAudioFiles (const juce::Array<juce::File>& files);
     enum class AssignMode { Replace, Append, ReplaceLayer };
     // Replace: one file replaces layer 1, several files become round-robin layers.

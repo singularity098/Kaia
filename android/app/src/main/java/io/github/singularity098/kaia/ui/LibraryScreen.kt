@@ -1,5 +1,14 @@
 package io.github.singularity098.kaia.ui
 
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -120,6 +129,7 @@ private object LibraryView {
     var contentsVersion = -1
     /** Deleting programs from an .xpn (the dialog), kept here so the work finishes even if the tab changes */
     var deleting by mutableStateOf<DeleteJob?>(null)
+    var renaming by mutableStateOf<RenameJob?>(null)
     val scope = MainScope()
 }
 
@@ -155,13 +165,39 @@ private class DeleteJob(val pack: LibraryPackInfo, preselected: Collection<Strin
         progress = 0f
         val orphans = withOrphans && plan?.optBoolean("canDeleteOrphans") == true
         LibraryView.scope.launch {
-            val poll = launch { while (true) { progress = Native.xpnDeleteProgress(); delay(100) } }
+            val poll = launch { while (true) { progress = Native.xpnProgress(); delay(100) } }
             val e = withContext(Dispatchers.IO) { Native.xpnDeletePrograms(pack.file, JSONArray(chosen).toString(), orphans) }
             poll.cancel()
             if (e.isEmpty()) {
                 Native.rescanLibrary()
                 LibraryView.deleting = null
             } else { error = e; stage = Stage.Failed }
+        }
+    }
+}
+
+/** Renaming a program of an .xpn: the archive is rewritten on a background thread (XpnEditor). */
+private class RenameJob(val file: String, val entry: String, val oldName: String) {
+    var name by mutableStateOf(oldName)
+    var error by mutableStateOf("")
+    var working by mutableStateOf(false)
+    var progress by mutableStateOf(0f)
+
+    fun run() {
+        working = true
+        progress = 0f
+        error = ""
+        LibraryView.scope.launch {
+            val poll = launch { while (true) { progress = Native.xpnProgress(); delay(100) } }
+            val r = withContext(Dispatchers.IO) { JSONObject(Native.xpnRenameProgram(file, entry, name)) }
+            poll.cancel()
+            error = r.optString("error")
+            working = false
+            if (error.isEmpty()) {
+                Native.programRenamed(file, entry, r.optString("entry"))
+                Native.rescanLibrary()
+                LibraryView.renaming = null
+            }
         }
     }
 }
@@ -226,7 +262,7 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
                 KText("Add the folders that hold your MPC expansions, programs and samples (as many as you like).", color = c.textDim, maxLines = 3, align = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 KButton("Add library folder", { choosingFolder = true }, selected = true)
-                KText("Kaia only reads it: nothing in your library is changed unless you delete programs from an expansion.", Modifier.padding(top = 12.dp), style = Kaia.type.small, color = c.textDim, maxLines = 2)
+                KText("Kaia only reads it: nothing in your library is changed unless you delete or rename programs in an expansion.", Modifier.padding(top = 12.dp), style = Kaia.type.small, color = c.textDim, maxLines = 2)
             }
         } else if (query.isNotBlank() || favOnly) {
             val results by produceState<PackContents?>(null, query, favOnly, version, favVersion) {
@@ -290,6 +326,50 @@ fun LibraryScreen(modifier: Modifier = Modifier, wide: Boolean = true) {
     }
     if (managingFolders) LibraryFoldersDialog(status.roots, { managingFolders = false }) { managingFolders = false; choosingFolder = true }
     view.deleting?.let { DeleteProgramsDialog(it) }
+    view.renaming?.let { RenameProgramDialog(it) }
+}
+
+private fun renameAction(p: LibraryPackInfo?, pr: LibraryItem): (() -> Unit)? =
+    if (p != null && p.archive && !p.isProtected) ({ LibraryView.renaming = RenameJob(p.file, pr.path, pr.name) }) else null
+
+@Composable
+private fun RenameProgramDialog(job: RenameJob) {
+    val c = Kaia.colors
+    val close = { if (!job.working) LibraryView.renaming = null }
+    val problem = Native.programNameProblem(job.name)
+    val ready = !job.working && problem.isEmpty() && job.name.trim() != job.oldName
+    val focus = remember { FocusRequester() }
+    var field by remember { mutableStateOf(TextFieldValue(job.name, TextRange(0, job.name.length))) }
+    val file = java.io.File(job.file).name
+    KDialog(close, if (job.working) "Renaming…" else "Rename program", {
+        Column {
+            if (job.working) {
+                KText("Rewriting $file. The expansion isn't changed until the new file is complete.", color = c.textDim, maxLines = 4)
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(c.panelRaised)) {
+                    Box(Modifier.fillMaxWidth(job.progress.coerceIn(0f, 1f)).height(8.dp).background(c.accent))
+                }
+            } else {
+                BasicTextField(
+                    field, { if (it.text != field.text) job.error = ""; field = it; job.name = it.text },
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.panelRaised)
+                        .border(1.dp, c.outline, RoundedCornerShape(6.dp)).padding(12.dp).focusRequester(focus),
+                    textStyle = Kaia.type.body.copy(color = c.text), cursorBrush = SolidColor(c.accent), singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (ready) job.run() }),
+                )
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                val wrong = job.error.ifEmpty { if (job.name.isBlank()) "" else problem }
+                KText(wrong.ifEmpty { "Changes the program inside $file. Its preview and star stay with it; the sounds don't change." },
+                      Modifier.padding(top = 10.dp), style = Kaia.type.small, color = if (wrong.isEmpty()) c.textDim else c.error, maxLines = 5)
+            }
+        }
+    }) {
+        if (!job.working) {
+            KButton("Cancel", close)
+            KButton("Rename", { job.run() }, enabled = ready, selected = ready)
+        }
+    }
 }
 
 private fun deleteAction(p: LibraryPackInfo?, preselected: Collection<String>): (() -> Unit)? =
@@ -407,7 +487,7 @@ private fun LibraryFoldersDialog(roots: List<String>, onDismiss: () -> Unit, onA
     val c = Kaia.colors
     KDialog(onDismiss, "Library folders", {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            KText("Packs from every folder are listed together. Kaia only reads them (unless you delete programs from an expansion).", style = Kaia.type.small, color = c.textDim,
+            KText("Packs from every folder are listed together. Kaia only reads them (unless you delete or rename programs in an expansion).", style = Kaia.type.small, color = c.textDim,
                   maxLines = 3, modifier = Modifier.padding(bottom = 8.dp))
             for (r in roots) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -463,7 +543,7 @@ private fun LazyListScope.programRows(
         val open = expanded[k] == true
         item(key = k) {
             ProgramRow(pr, open, showPack, onToggle = { expanded[k] = !open }, onFav = onFav,
-                       onDelete = deleteAction(packs.getOrNull(pr.pack), listOf(pr.path))) {
+                       onDelete = deleteAction(packs.getOrNull(pr.pack), listOf(pr.path)), onRename = renameAction(packs.getOrNull(pr.pack), pr)) {
                 packs.getOrNull(pr.pack)?.let { KaiaStore.openPack(it.file, pr.ref) }
             }
         }
@@ -549,7 +629,7 @@ private fun PackTile(p: LibraryPackInfo, onClick: () -> Unit) {
 @Composable
 private fun ProgramRow(
     item: LibraryItem, open: Boolean, showPack: Boolean, onToggle: () -> Unit, onFav: () -> Unit,
-    onDelete: (() -> Unit)? = null, onLoad: () -> Unit,
+    onDelete: (() -> Unit)? = null, onRename: (() -> Unit)? = null, onLoad: () -> Unit,
 ) {
     val c = Kaia.colors
     val live = KaiaStore.live
@@ -581,6 +661,7 @@ private fun ProgramRow(
             KMenu(menu, { menu = false }) {
                 KMenuItem("Load program") { menu = false; onLoad() }
                 KMenuItem("Play in Keys mode (keygroup programs)") { menu = false; KaiaStore.instrumentProgram(item.ref) }
+                if (onRename != null) KMenuItem("Rename in expansion…") { menu = false; onRename() }
                 if (onDelete != null) KMenuItem("Delete from expansion…") { menu = false; onDelete() }
             }
         }

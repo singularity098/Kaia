@@ -94,6 +94,40 @@ int main (int argc, char** argv)
     pump (900);
     save (*editor, outDir.getChildFile ("editor.png"));
 
+    // KAIA_SNAPSHOT_KEYS=<seconds>: puts the editor on the screen (Xvfb) and prints every pad hit, with how
+    // many voices it has a moment later, to check playing from the keyboard with injected key events
+    if (auto seconds = juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_KEYS", {}).getIntValue(); seconds > 0)
+    {
+        running = false;       // no other hits: only blocks without notes from here
+        audio.join();
+        editor->addToDesktop (0);
+        editor->setTopLeftPosition (0, 0);
+        pump (300);
+        editor->grabKeyboardFocus();
+        auto& engine = processor.getEngine();
+        std::array<juce::uint32, kMaxPads> hits {};
+        std::array<int, kMaxPads> voices {};
+        for (int i = 0; i < kMaxPads; ++i)
+            hits[(size_t) i] = engine.getPadHitCount (i);
+        std::cout << "ready" << std::endl;
+        juce::AudioBuffer<float> buffer (processor.getTotalNumOutputChannels(), 256);
+        juce::MidiBuffer midi;
+        for (auto end = juce::Time::getMillisecondCounter() + (juce::uint32) seconds * 1000; juce::Time::getMillisecondCounter() < end;)
+        {
+            pump (5);
+            midi.clear();
+            processor.processBlock (buffer, midi);
+            for (int i = 0; i < kMaxPads; ++i)
+            {
+                if (auto h = engine.getPadHitCount (i); h != std::exchange (hits[(size_t) i], h))
+                    std::cout << "hit " << padName (i) << std::endl;
+                if (auto v = engine.getPadVoiceCount (i); v != std::exchange (voices[(size_t) i], v))
+                    std::cout << padName (i) << " voices " << v << std::endl;
+            }
+        }
+        return 0;
+    }
+
     // KAIA_SNAPSHOT_PAD_SWITCH=1: the pad grid's on/off mode (pads-switch.png)
     if (juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_PAD_SWITCH", {}).isNotEmpty())
     {
@@ -293,8 +327,8 @@ int main (int argc, char** argv)
             return nullptr;
         };
         // KAIA_SNAPSHOT_DELETE=1: deleting programs from the first pack (an .xpn): the first two programs
-        // selected, Delete pressed (library-delete.png), then the warning (library-delete-confirm.png),
-        // cancelled: nothing is changed
+        // selected, Delete pressed (library-delete.png), then the warning (library-delete-confirm.png)
+        // and the rename panel (library-rename.png), all cancelled: nothing is changed
         if (auto* tree = findTree (*editor); tree != nullptr && juce::SystemStats::getEnvironmentVariable ("KAIA_SNAPSHOT_DELETE", {}) == "1")
         {
             std::vector<juce::TreeViewItem*> programs;
@@ -325,6 +359,14 @@ int main (int argc, char** argv)
                     pump (100);
                     save (*editor, outDir.getChildFile ("library-delete-confirm.png"));
                 }
+                if (auto* cancel = findButton (*editor, "Cancel"))
+                    cancel->triggerClick();
+                pump (200);
+
+                // F2: renaming the selected program (library-rename.png), cancelled too
+                browser->keyPressed (juce::KeyPress (juce::KeyPress::F2Key));
+                pump (200);
+                save (*editor, outDir.getChildFile ("library-rename.png"));
                 if (auto* cancel = findButton (*editor, "Cancel"))
                     cancel->triggerClick();
                 pump (200);
