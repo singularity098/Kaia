@@ -6,8 +6,9 @@ Guidance for Claude (and other agents) working on this repository.
 
 Kaia is a drum sampler plugin (JUCE 9, C++20) that plays Akai MPC programs and expansions
 directly: `.xpm` (MPC 1.x/2.x XML and MPC 3.x gzip-JSON), `.xpn` expansions (zip, read in place),
-and `.pgm` (MPC500/1000/2500, MPC2000/2000XL, MPC3000 with `.SND` sounds). Formats: VST3, LV2,
-CLAP and Standalone on Linux (primary platform); VST3/CLAP/Standalone (+AU) on Windows/macOS via CI;
+and `.pgm` (MPC500/1000/2500, MPC2000/2000XL, MPC3000 with `.SND` sounds). Formats: VST3 and
+Standalone on Linux (primary platform) and Windows/macOS (+AU) via CI; no LV2 or CLAP (owner's
+request, 2026-12-29: unused, they only bloated the packages);
 an Android app (`android/`, see "Android" below) running the same processor with a Compose UI.
 
 The owner built this to replace Kontakt Player for drum libraries because Kontakt crackled.
@@ -119,7 +120,7 @@ Resources/Logo/             the logo (made by tools/make_logo.py): a K built fro
                             the accent). alt/ keeps the runner-up "pad one" logo (4x4 grid, pad 1 lit)
 Tests/
   TestMain.cpp              KaiaTests: synthetic fixtures for every format + engine/audio assertions
-  HostTest.cpp              KaiaHostTest: loads the *built* VST3/LV2 binary like a DAW and checks audio
+  HostTest.cpp              KaiaHostTest: loads the *built* VST3 binary like a DAW and checks audio
   UiSnapshot.cpp            KaiaUiSnapshot: renders the real editor to PNG (docs/editor.png, loop.png; also
                             library.png/library-favourites.png/library-tiles.png/files.png/settings.png/
                             settings-themes.png when given a library
@@ -251,7 +252,7 @@ braces on their own line).
   channel 10; note-offs after one grid step (`midiNoteLeft`, carried across blocks), all of them at
   once when the loop stops or the output changes; `processBlock` clears the host's MIDI buffer and
   `writeLoopMidi()` adds them (the plugin now declares a MIDI output: `NEEDS_MIDI_OUTPUT`,
-  `producesMidi()`; LV2 port indices don't change). Dragged clips use the same notes
+  `producesMidi()`). Dragged clips use the same notes
   (`getPadOutputNotes()`, `writeLoopMidiFile()` into `midi/`, then
   `performExternalDragDropOfFiles`).
   Instance state like the disabled pads: kept across kit loads, saved in `KaiaState` (`<Loop>` with
@@ -398,8 +399,7 @@ Normal machine:
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
-JUCE 9.0.4 and clap-juce-extensions (pinned commit) are fetched by CMake unless
-`-DKAIA_JUCE_DIR=...` / `-DKAIA_CLAP_EXT_DIR=...` point at local checkouts. The fetched JUCE is
+JUCE 9.0.4 is fetched by CMake unless `-DKAIA_JUCE_DIR=...` points at a local checkout. The fetched JUCE is
 patched by `cmake/PatchJuce.cmake`: the MP3 decoder out-of-bounds write (from mpg123's CVE-2006-1655
 fix), and the X11 normal cursor (JUCE sets the window's cursor to None = the parent's, so an
 embedded editor showed the host's cursor, e.g. Reaper's resize arrow when entered from the side;
@@ -413,7 +413,7 @@ patched, and stops with an error if the code no longer matches: on a JUCE bump, 
 fixed it and update or drop the fix. A local `KAIA_JUCE_DIR` is only checked (warning); patch it with
 `cmake -DJUCE_SOURCE_DIR=<dir> -P cmake/PatchJuce.cmake`.
 
-Options: `KAIA_BUILD_PLUGIN` (ON), `KAIA_BUILD_CLAP` (ON), `KAIA_BUILD_TESTS` (ON),
+Options: `KAIA_BUILD_PLUGIN` (ON), `KAIA_BUILD_TESTS` (ON),
 `KAIA_PORTABLE_LINUX` (OFF; use for release binaries), `KAIA_BUILD_HOST_TEST` (OFF; builds
 `KaiaHostTest` and `KaiaUiSnapshot`), `KAIA_BUILD_FUZZERS` (OFF; clang only, libFuzzer + ASan/UBSan). Release builds use LTO and take 6-8 minutes on 2 cores
 (about 13 with the host-test tools as well); the tests-only build (`-DKAIA_BUILD_PLUGIN=OFF`)
@@ -455,10 +455,8 @@ decoder is patched at configure time (see Building).
 Plugin binaries (Linux, headless):
 * pluginval: `xvfb-run -a pluginval --strictness-level 10 --validate-in-process --validate build/Kaia_artefacts/Release/VST3/Kaia.vst3`
   (download pluginval_Linux.zip from github.com/Tracktion/pluginval releases).
-* clap-validator: `clap-validator validate build/Kaia_artefacts/Release/CLAP/Kaia.clap`
-  (github.com/free-audio/clap-validator releases). 3 preset-discovery tests are expected to skip.
-* Host test: `KaiaHostTest <Kaia.vst3|Kaia.lv2> <program> <outdir> [--editor-seconds N]`.
-  It wraps the state the way a host does (VST3 `VST3PluginState`/`IComponent`, LV2 Turtle blob)
+* Host test: `KaiaHostTest <Kaia.vst3> <program> <outdir> [--editor-seconds N]`.
+  It wraps the state the way a host does (`VST3PluginState`/`IComponent`)
   — don't use `setPlayConfigDetails` on hosted instances, it resets bus activation.
 * For any JUCE GUI tool on Xvfb: start Xvfb with `-noreset`, run the compiled `tools/xatoms`
   first. The embedded VST3 editor still renders blank under a WM-less Xvfb (XEmbed); use
@@ -470,13 +468,13 @@ Plugin binaries (Linux, headless):
 2. Check the glibc baseline: `objdump -T <binary> | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail -1`
    must be `GLIBC_2.35` and there must be no `GLIBCXX` entries. If new symbols appear, add a
    hidden shim to `cmake/glibc_compat.c` rather than raising the baseline.
-3. Package `Kaia-<version>-linux-x86_64/` (packages are named `<App>-<version>-<platform>-<architecture>`): `VST3/ LV2/ CLAP/ Standalone/`
+3. Package `Kaia-<version>-linux-x86_64/` (packages are named `<App>-<version>-<platform>-<architecture>`): `VST3/ Standalone/`
    (the standalone binary renamed to lowercase `kaia`, as installed by install.sh; strip the binaries with
    `strip --strip-unneeded`), `install.sh`, `README.md`, `LICENSE`, `licenses/AGPL-3.0.txt`, `THIRD_PARTY.md`,
    `docs/editor.png`, `Resources/Logo/kaia-logo-*.svg` (README header), `icons/`
    (`Resources/Logo/kaia-app-icon-*.png`, used by install.sh), and `Kaia Demo Kit.xpn` from
    `tools/make_demo_pack.py`. The CI Linux job produces the same archive as an artifact.
-4. Re-run pluginval, clap-validator and the host test on the stripped, installed binaries.
+4. Re-run pluginval and the host test on the stripped, installed binaries.
 
 ## Android
 
@@ -577,7 +575,6 @@ desktop apps. Check Now checks at once, whatever the daily limit and the on/off 
 
 Product "Kaia", developer shown in hosts "Lunar Magma" (owner, 2026-12-21; was "Kaia": only a name,
 no ID depends on it), manufacturer code `Kaia`, plugin code `Kai1`, VST3/AU bundle id
-`io.github.singularity098.kaia`, LV2 URI `https://github.com/singularity098/kaia`, CLAP id
 `io.github.singularity098.kaia`. Plugin state root element `KaiaState` (version 1).
 
 ## Known gaps / ideas

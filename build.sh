@@ -41,14 +41,14 @@ fi
 generator=()
 command -v ninja >/dev/null && generator=(-G Ninja)
 
-# JUCE and the CLAP extensions are downloaded automatically on the first configure
+# JUCE is downloaded automatically on the first configure
 cmake -S . -B build "${generator[@]}" -DCMAKE_BUILD_TYPE=Release -DKAIA_BUILD_TESTS=OFF
 cmake --build build --config Release --parallel
 
 out=build/Kaia_artefacts/Release
 echo
 echo "Built:"
-ls -d "$out"/VST3/Kaia.vst3 "$out"/LV2/Kaia.lv2 "$out"/CLAP/Kaia.clap "$out"/Standalone/Kaia 2>/dev/null || true
+ls -d "$out"/VST3/Kaia.vst3 "$out"/Standalone/Kaia 2>/dev/null || true
 
 if [ "$want_install" = 1 ]; then
     # install.sh expects the same folder layout as the release archive

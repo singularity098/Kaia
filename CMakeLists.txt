@@ -10,13 +10,11 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-option(KAIA_BUILD_CLAP  "Build the CLAP plugin (needs clap-juce-extensions)" ON)
 option(KAIA_BUILD_TESTS "Build the offline test runner" ON)
 option(KAIA_BUILD_PLUGIN "Build the plugin" ON)
 option(KAIA_PORTABLE_LINUX "Linux: static libstdc++ and an older glibc baseline for portable binaries" OFF)
 
 set(KAIA_JUCE_DIR "" CACHE PATH "Path to a JUCE checkout (downloaded automatically when empty)")
-set(KAIA_CLAP_EXT_DIR "" CACHE PATH "Path to clap-juce-extensions (downloaded automatically when empty)")
 
 include(FetchContent)
 
@@ -45,18 +43,6 @@ else()
                     RESULT_VARIABLE kaiaPatchResult)
     if(NOT kaiaPatchResult EQUAL 0)
         message(FATAL_ERROR "cmake/PatchJuce.cmake failed on ${juce_SOURCE_DIR}")
-    endif()
-endif()
-
-if(KAIA_BUILD_PLUGIN AND KAIA_BUILD_CLAP)
-    if(KAIA_CLAP_EXT_DIR)
-        add_subdirectory(${KAIA_CLAP_EXT_DIR} ${CMAKE_BINARY_DIR}/clap-juce-extensions EXCLUDE_FROM_ALL)
-    else()
-        FetchContent_Declare(clap-juce-extensions
-            GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
-            GIT_TAG        7adee3a1bd4684d4caa5601100e364abccff4b4d
-            GIT_SUBMODULES_RECURSE TRUE)
-        FetchContent_MakeAvailable(clap-juce-extensions)
     endif()
 endif()
 
@@ -156,10 +142,8 @@ set(KAIA_COMMON_DEFS
 if(KAIA_BUILD_PLUGIN)
 if(APPLE)
     set(KAIA_FORMATS VST3 AU Standalone)
-elseif(WIN32)
-    set(KAIA_FORMATS VST3 Standalone)
 else()
-    set(KAIA_FORMATS VST3 LV2 Standalone)
+    set(KAIA_FORMATS VST3 Standalone)
 endif()
 
 juce_add_plugin(Kaia
@@ -178,8 +162,6 @@ juce_add_plugin(Kaia
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD     FALSE
     VST3_CATEGORIES             Instrument Sampler Drum
-    LV2URI                      "https://github.com/singularity098/kaia"
-    LV2_SHARED_LIBRARY_NAME     Kaia
     ICON_BIG                    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Logo/kaia-app-icon-512.png"
     ICON_SMALL                  "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Logo/kaia-app-icon-64.png")
 
@@ -205,12 +187,6 @@ if(KAIA_PORTABLE_LINUX AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_source_files_properties(cmake/glibc_compat.c PROPERTIES COMPILE_OPTIONS "-std=gnu11;-fno-lto;-fno-builtin;-U_GNU_SOURCE")
     target_link_options(Kaia PUBLIC -static-libstdc++ -static-libgcc -Wl,-u,kaia_glibc_compat_anchor)
 endif()
-
-if(KAIA_BUILD_CLAP)
-    clap_juce_extensions_plugin(TARGET Kaia
-        CLAP_ID "io.github.singularity098.kaia"
-        CLAP_FEATURES instrument sampler drum-machine stereo)
-endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -233,7 +209,7 @@ if(KAIA_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
-# Host test: loads the built VST3/LV2 binaries like a DAW (development only)
+# Host test: loads the built VST3 binary like a DAW (development only)
 # ---------------------------------------------------------------------------
 option(KAIA_BUILD_HOST_TEST "Build the plugin host test harness" OFF)
 if(KAIA_BUILD_HOST_TEST)
@@ -241,7 +217,7 @@ if(KAIA_BUILD_HOST_TEST)
     target_sources(KaiaHostTest PRIVATE ${KAIA_CORE_SOURCES} Tests/HostTest.cpp)
     target_include_directories(KaiaHostTest PRIVATE Source)
     target_compile_definitions(KaiaHostTest PRIVATE ${KAIA_COMMON_DEFS}
-        JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+        JUCE_PLUGINHOST_VST3=1 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(KaiaHostTest
         PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
         PUBLIC juce::juce_recommended_config_flags)

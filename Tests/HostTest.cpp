@@ -1,4 +1,4 @@
-// Loads the *built* plugin binary (VST3 or LV2) the way a DAW does, feeds it a kit and MIDI,
+// Loads the *built* plugin (VST3) the way a DAW does, feeds it a kit and MIDI,
 // and checks the audio. Optionally opens the editor for a while so it can be screenshotted.
 //
 // Usage: KaiaHostTest <plugin path> <program file> <output dir> [--editor-seconds N]
@@ -34,31 +34,6 @@ static juce::MemoryBlock wrapForHost (juce::AudioPluginInstance& p, const juce::
         juce::MemoryBlock mb;
         juce::AudioProcessor::copyXmlToBinary (x, mb);
         return mb;
-    }
-    if (format == "LV2")
-    {
-        // Take the plugin's current state (Turtle text) and swap the encoded blob of the state property
-        juce::MemoryBlock current;
-        p.getStateInformation (current);
-        auto text = current.toString();
-        auto replacement = raw.toBase64Encoding();
-        int pos = 0;
-        while ((pos = text.indexOfChar (pos, '"')) >= 0)
-        {
-            auto end = text.indexOfChar (pos + 1, '"');
-            if (end < 0)
-                break;
-            auto literal = text.substring (pos + 1, end);
-            juce::MemoryBlock decoded;
-            if (literal.containsChar ('.') && literal.length() > 16 && decoded.fromBase64Encoding (literal)
-                 && juce::AudioProcessor::getXmlFromBinary (decoded.getData(), (int) decoded.getSize()) != nullptr)
-            {
-                text = text.substring (0, pos + 1) + replacement + text.substring (end);
-                break;
-            }
-            pos = end + 1;
-        }
-        return juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8() + 1);
     }
     return raw;
 }
