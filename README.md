@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Kaia is a fast, lightweight drum sampler that plays Akai MPC programs and expansions directly.** It is built for Linux first (VST3 plugin and a standalone app), with Windows and macOS builds produced by CI, and as an **Android app** with the same engine and a native touch interface.
+**Kaia is a fast, lightweight drum sampler that plays Akai MPC programs and expansions directly.** It is built for Linux first (VST3, LV2 and a standalone app), with Windows and macOS builds produced by CI, and as an **Android app** with the same engine and a native touch interface.
 
 ![Kaia](docs/editor.png)
 
@@ -56,7 +56,7 @@ appear on the [Releases](https://github.com/singularity098/kaia/releases) page o
 ```sh
 tar xzf Kaia-*-linux-x86_64.tar.gz
 cd Kaia-*-linux-x86_64/
-./install.sh                    # for your user: ~/.vst3, ~/.local/bin
+./install.sh                    # for your user: ~/.vst3, ~/.lv2, ~/.local/bin
 # sudo ./install.sh --system    # or system-wide
 # ./install.sh --uninstall
 ```
@@ -137,7 +137,7 @@ or by hand:
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-# plugins end up in build/Kaia_artefacts/Release/{VST3,Standalone}
+# plugins end up in build/Kaia_artefacts/Release/{VST3,LV2,Standalone}
 ```
 
 JUCE 9 is downloaded automatically during the first configure; JUCE's MP3
@@ -146,7 +146,7 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
 
 | CMake option | Default | |
 |---|---|---|
-| `KAIA_BUILD_PLUGIN` | ON | the plugin and the standalone app (OFF: tests only, builds in about a minute) |
+| `KAIA_BUILD_PLUGIN` | ON | the plugins and the standalone app (OFF: tests only, builds in about a minute) |
 | `KAIA_BUILD_TESTS` | ON | `KaiaTests`: parser and engine tests |
 | `KAIA_PORTABLE_LINUX` | OFF | static libstdc++ and a glibc 2.35 baseline, for redistributable binaries |
 | `KAIA_BUILD_HOST_TEST` | OFF | developer tools: host test harness and UI snapshot renderer |
@@ -202,7 +202,8 @@ decoder, its Linux mouse cursor and its Linux plugin window's size hints then ge
 * **Outputs** (footer) routes pads to Aux 1–16 for separate mixer channels: all pads to Main,
   pads 1–16 of each bank to Aux 1–16, or each loaded pad to its own aux output (or set a single
   pad's output in the pad editor). In VST3 hosts, enable the
-  plugin's extra outputs (Reaper: pin connector; Bitwig: add chains per output). If an aux output is switched off in the host, its pads play through
+  plugin's extra outputs (Reaper: pin connector; Bitwig: add chains per output). LV2
+  always exposes all 17 outputs. If an aux output is switched off in the host, its pads play through
   Main, so nothing goes silent.
 * **Loop** (header, [screenshot](docs/loop.png)): a step grid for the 16 pads of the bank shown on the pad grid (pad 1 at the
   bottom; pick another bank with the bank buttons). Click a step to light it (a hit), click it again
@@ -420,8 +421,8 @@ software can open them. Kaia detects them and says so; it does not try to unlock
   resampling, reverse, note-off behaviour, multi-out routing, state round trips, keygroups,
   zero heap allocations on the audio thread, CPU use, and fuzzed garbage input. With
   `--real-data <folder>` it also runs against real MPC files.
-* Release binaries are checked with pluginval (strictness 10) and a
-  host harness (`KaiaHostTest`) that loads the built VST3 like a DAW, plays every pad,
+* Release binaries are checked with pluginval (strictness 10, VST3) and a
+  host harness (`KaiaHostTest`) that loads the built VST3 and LV2 like a DAW, plays every pad,
   restores saved state and checks multi-out routing.
 * The test suite also passes under AddressSanitizer and UndefinedBehaviorSanitizer.
 * The file readers (XPM, PGM, SND, XPN/zip and sample decoding) have coverage-guided fuzz
@@ -454,7 +455,7 @@ checklist.
 Kaia's own code is under the [MIT license](LICENSE). The plugin and the app as a whole are under
 the GNU Affero General Public License v3
 ([licenses/AGPL-3.0.txt](licenses/AGPL-3.0.txt)), because they are built with JUCE. Kaia uses
-JUCE (AGPLv3), the VST3 SDK (GPLv3 option), Google's Oboe on Android (Apache 2.0), and the Jost and IBM Plex Mono
+JUCE (AGPLv3), the VST3 SDK (GPLv3 option), the LV2 headers (ISC), Google's Oboe on Android (Apache 2.0), and the Jost and IBM Plex Mono
 fonts (SIL Open Font License). The logo's wordmark is drawn from the Michroma font (SIL Open Font
 License). See [THIRD_PARTY.md](THIRD_PARTY.md).
 

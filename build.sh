@@ -48,7 +48,7 @@ cmake --build build --config Release --parallel
 out=build/Kaia_artefacts/Release
 echo
 echo "Built:"
-ls -d "$out"/VST3/Kaia.vst3 "$out"/Standalone/Kaia 2>/dev/null || true
+ls -d "$out"/VST3/Kaia.vst3 "$out"/LV2/Kaia.lv2 "$out"/Standalone/Kaia 2>/dev/null || true
 
 if [ "$want_install" = 1 ]; then
     # install.sh expects the same folder layout as the release archive

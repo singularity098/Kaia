@@ -142,8 +142,10 @@ set(KAIA_COMMON_DEFS
 if(KAIA_BUILD_PLUGIN)
 if(APPLE)
     set(KAIA_FORMATS VST3 AU Standalone)
-else()
+elseif(WIN32)
     set(KAIA_FORMATS VST3 Standalone)
+else()
+    set(KAIA_FORMATS VST3 LV2 Standalone)
 endif()
 
 juce_add_plugin(Kaia
@@ -162,6 +164,8 @@ juce_add_plugin(Kaia
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD     FALSE
     VST3_CATEGORIES             Instrument Sampler Drum
+    LV2URI                      "https://github.com/singularity098/kaia"
+    LV2_SHARED_LIBRARY_NAME     Kaia
     ICON_BIG                    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Logo/kaia-app-icon-512.png"
     ICON_SMALL                  "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Logo/kaia-app-icon-64.png")
 
@@ -209,7 +213,7 @@ if(KAIA_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
-# Host test: loads the built VST3 binary like a DAW (development only)
+# Host test: loads the built VST3/LV2 binaries like a DAW (development only)
 # ---------------------------------------------------------------------------
 option(KAIA_BUILD_HOST_TEST "Build the plugin host test harness" OFF)
 if(KAIA_BUILD_HOST_TEST)
@@ -217,7 +221,7 @@ if(KAIA_BUILD_HOST_TEST)
     target_sources(KaiaHostTest PRIVATE ${KAIA_CORE_SOURCES} Tests/HostTest.cpp)
     target_include_directories(KaiaHostTest PRIVATE Source)
     target_compile_definitions(KaiaHostTest PRIVATE ${KAIA_COMMON_DEFS}
-        JUCE_PLUGINHOST_VST3=1 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+        JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(KaiaHostTest
         PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
         PUBLIC juce::juce_recommended_config_flags)

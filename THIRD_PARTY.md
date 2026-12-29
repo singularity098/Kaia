@@ -7,6 +7,7 @@
 | [JUCE 9](https://github.com/juce-framework/JUCE) | AGPLv3 (or commercial) | framework, plugin wrappers, audio file decoders; modified: `cmake/PatchJuce.cmake` fixes its MP3 decoder, the X11 normal cursor and the Linux plugin windows' size hints |
 | [lunasvg and plutovg](https://github.com/sammycage/lunasvg) by Samuel Ugochukwu (bundled with JUCE) | MIT | SVG rendering (the header wordmark) |
 | VST3 SDK (bundled with JUCE) | GPLv3 option of the Steinberg dual license | VST3 wrapper |
+| LV2 headers (bundled with JUCE) | ISC | LV2 wrapper |
 | [Oboe](https://github.com/google/oboe) by Google | Apache 2.0 | Android app only: audio output (AAudio/OpenSL ES) |
 | zlib, FLAC, libvorbis, libpng (bundled with JUCE) | zlib / BSD-style | decoding |
 | [Jost](https://github.com/indestructible-type/Jost) by indestructible type* | SIL Open Font License 1.1 (text below) | the UI font, embedded |

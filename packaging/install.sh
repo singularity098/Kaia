@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs the Kaia plugin and app for the current user (or system-wide with --system).
-#   ./install.sh            -> ~/.vst3, ~/.local/bin
-#   sudo ./install.sh --system -> /usr/local/lib/vst3, /usr/local/bin
+# Installs the Kaia plugins for the current user (or system-wide with --system).
+#   ./install.sh            -> ~/.vst3, ~/.lv2, ~/.local/bin
+#   sudo ./install.sh --system -> /usr/local/lib/{vst3,lv2}, /usr/local/bin
 #   ./install.sh --uninstall [--system]
 set -euo pipefail
 
@@ -27,20 +27,21 @@ else
     bin="$HOME/.local/bin"; apps="$HOME/.local/share/applications"; icons="$HOME/.local/share/icons/hicolor"
 fi
 
-# Kaia used to ship LV2 and CLAP plugins too: remove what an older install left behind
-rm -rf "$lv2/Kaia.lv2" "$clap/Kaia.clap"
+# Kaia used to ship a CLAP plugin too: remove what an older install left behind
+rm -rf "$clap/Kaia.clap"
 
 if [ "$uninstall" = 1 ]; then
-    rm -rf "$vst3/Kaia.vst3" "$bin/kaia" "$bin/Kaia" "$apps/kaia.desktop"
+    rm -rf "$vst3/Kaia.vst3" "$lv2/Kaia.lv2" "$bin/kaia" "$bin/Kaia" "$apps/kaia.desktop"
     rm -f "$icons"/*/apps/kaia.png
     echo "Kaia removed."
     exit 0
 fi
 
-mkdir -p "$vst3" "$bin" "$apps"
+mkdir -p "$vst3" "$lv2" "$bin" "$apps"
 
-rm -rf "$vst3/Kaia.vst3"
+rm -rf "$vst3/Kaia.vst3" "$lv2/Kaia.lv2"
 cp -r "$here/VST3/Kaia.vst3" "$vst3/"
+cp -r "$here/LV2/Kaia.lv2" "$lv2/"
 # The standalone app is `kaia` on the command line: the release archive has it as
 # Standalone/kaia, a build directory (--from) as Standalone/Kaia. Older installs used Kaia.
 standalone="$here/Standalone/kaia"
@@ -72,6 +73,7 @@ EOF
 
 echo "Installed Kaia:"
 echo "  VST3       $vst3/Kaia.vst3"
+echo "  LV2        $lv2/Kaia.lv2"
 echo "  Standalone $bin/kaia"
 echo
 echo "Rescan plugins in your DAW. The demo expansion \"Kaia Demo Kit.xpn\" is a quick way to check it works."

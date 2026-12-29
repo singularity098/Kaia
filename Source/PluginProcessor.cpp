@@ -60,11 +60,19 @@ private:
 //==============================================================================
 juce::AudioProcessor::BusesProperties KaiaProcessor::makeBuses()
 {
-    // Aux outputs are off by default (hosts can enable them). Pads always play through Main unless
-    // routed elsewhere.
+    // Aux outputs are off by default in VST3/standalone (hosts can enable them) and on in LV2,
+    // which can't switch outputs on later. Pads always play through Main unless routed elsewhere.
+   #if KAIA_HEADLESS
+    const bool auxOn = false;
+   #else
+    auto wrapper = juce::PluginHostType::getPluginLoadedAs();
+    bool auxOn = wrapper == juce::AudioProcessor::wrapperType_LV2
+              || wrapper == juce::AudioProcessor::wrapperType_Unity;
+   #endif
+
     auto buses = BusesProperties().withOutput ("Main", juce::AudioChannelSet::stereo(), true);
     for (int i = 1; i <= kNumAuxOutputs; ++i)
-        buses = buses.withOutput ("Aux " + juce::String (i), juce::AudioChannelSet::stereo(), false);
+        buses = buses.withOutput ("Aux " + juce::String (i), juce::AudioChannelSet::stereo(), auxOn);
     return buses;
 }
 
