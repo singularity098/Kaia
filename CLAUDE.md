@@ -1,15 +1,13 @@
 # CLAUDE.md
 
-Notes for Claude working on this project. See `README.md` for what the project is.
+Kaia is a fast, lightweight drum sampler that plays Akai MPC programs and expansions directly.
 
 ## Git workflow
+- Solo project: commit and push directly to `main`. No feature branches or PRs
+  unless the owner explicitly asks.
+- If the session starts on its own branch (common in Claude Code on the web), don't
+  commit to or push that branch. Commit on `main` (or push with `git push origin HEAD:main`).
 
-- **Commit and push directly to `main`.** Don't create feature branches or open pull requests
-  unless explicitely asked for by the owner.
-- Claude Code setups (the web version especially) may create their own working branch for the
-  session. Even then, don't use that branch: commit on `main` and push `main`
-  (`git push origin HEAD:main`). Don't push the session branch.
-- This is a solo project: branches and PRs add very little here and create unwanted overhead.
-- The APK is signed with the release key from the repository secrets (`ANDROID_KEYSTORE_BASE64`,
-  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), decoded by the
-  workflow.
+## Release signing
+- The workflow signs the APK with the release key from repository secrets.
+  Don't generate or commit a keystore, or change the signing setup, without asking.
